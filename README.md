@@ -54,10 +54,10 @@ npm start
    - **หรือตั้งเอง (Web Service):** กด **New → Web Service**
      - **Runtime:** `Node`
      - **Region:** `Singapore`
-     - **Build Command:** `npm ci && npm run build`
+     - **Build Command:** `npm ci --include=dev && npm run build`
      - **Start Command:** `npm start`
      - **Health Check Path:** `/health`
-     - **Environment Variable:** `NODE_VERSION=22`, `NODE_ENV=production`
+     - **Environment Variable:** `NODE_VERSION=22`
 
 > เมื่อ Deploy เสร็จจะได้ลิงก์ `https://<name>.onrender.com` พร้อม HTTPS + WebSocket (`wss://`) สามารถส่งลิงก์ `?room=XXXXXX` ให้เพื่อนเข้าชมพร้อมกันข้ามเครื่องได้ทันที (แพ็กเกจฟรีจะพักเมื่อไม่มีผู้ใช้งาน ~15 นาที และจะตื่นเองภายใน ~30 วินาทีเมื่อเปิดใหม่)
 
