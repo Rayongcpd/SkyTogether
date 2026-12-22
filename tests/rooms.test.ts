@@ -216,6 +216,7 @@ describe("Watch Together room manager", () => {
       code: "VIP999",
       destinationId: "paris",
       isSpecial: true,
+      hasCloudStore: true,
       lanterns: [{ text: "จากฐานข้อมูล", senderName: "Host" }]
     });
 

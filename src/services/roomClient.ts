@@ -207,13 +207,19 @@ export class RoomClient {
         this.emitState();
 
         if (isSpecial) {
+          const hasCloudStore = Boolean(msg.hasCloudStore);
           const serverLanterns = Array.isArray(msg.lanterns) ? (msg.lanterns as SavedLantern[]) : [];
-          const cached = loadCachedLanterns(code);
-          if (serverLanterns.length === 0 && cached.length > 0) {
-            this.setLanterns(cached, true);
-            this.emit({ type: "sync_lanterns", lanterns: cached });
-          } else {
+          if (hasCloudStore) {
+            // Supabase is the single source of truth: never resurrect deleted lanterns from localStorage
             this.setLanterns(serverLanterns, true);
+          } else {
+            const cached = loadCachedLanterns(code);
+            if (serverLanterns.length === 0 && cached.length > 0) {
+              this.setLanterns(cached, true);
+              this.emit({ type: "sync_lanterns", lanterns: cached });
+            } else {
+              this.setLanterns(serverLanterns, true);
+            }
           }
           this.cb.onToast(`เข้าห้องพิเศษ ${code} เรียบร้อยแล้ว ✨`);
         } else {

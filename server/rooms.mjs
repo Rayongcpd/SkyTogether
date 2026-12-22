@@ -285,6 +285,7 @@ export function createRoomManager(options = {}) {
       destinationId: room.destinationId,
       members,
       isSpecial: special,
+      hasCloudStore: Boolean(store),
       lanterns: special ? room.lanterns : [],
       created
     });
@@ -502,10 +503,10 @@ export function createRoomManager(options = {}) {
         const id = String(msg.id ?? "").trim();
         if (!id) return;
         const next = room.lanterns.filter((l) => l.id !== id);
-        if (next.length === room.lanterns.length) return;
         room.lanterns = next;
         room.updatedAt = Date.now();
         persistState();
+        // Always delete in cloud store even if in-memory cache was already out of sync
         if (store) void store.deleteLantern(room.code, id);
         broadcast(room, {
           type: "lanterns_updated",

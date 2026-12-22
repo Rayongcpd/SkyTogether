@@ -4,7 +4,7 @@
  */
 export function createSupabaseStore(options = {}) {
   const rawUrl = options.url ?? process.env.SUPABASE_URL ?? "";
-  const baseUrl = String(rawUrl).trim().replace(/\/+$/, "");
+  const baseUrl = String(rawUrl).trim().replace(/\/+$/, "").replace(/\/rest\/v1$/i, "");
   const apiKey = String(
     options.key ?? process.env.SUPABASE_SECRET_KEY ?? process.env.SUPABASE_SERVICE_ROLE_KEY ?? ""
   ).trim();
@@ -14,12 +14,14 @@ export function createSupabaseStore(options = {}) {
     return null;
   }
 
-  function buildHeaders(extra = {}) {
+  function buildHeaders(hasBody, extra = {}) {
     const headers = {
       apikey: apiKey,
-      "Content-Type": "application/json",
       ...extra
     };
+    if (hasBody) {
+      headers["Content-Type"] = "application/json";
+    }
     // Legacy Supabase JWT keys (`eyJ...`) require Authorization: Bearer; new `sb_secret_...` keys only need apikey.
     if (apiKey.startsWith("eyJ")) {
       headers.Authorization = `Bearer ${apiKey}`;
@@ -28,9 +30,10 @@ export function createSupabaseStore(options = {}) {
   }
 
   async function request(pathname, init = {}) {
+    const hasBody = init.body !== undefined && init.body !== null;
     const res = await fetchFn(`${baseUrl}/rest/v1${pathname}`, {
       ...init,
-      headers: buildHeaders(init.headers)
+      headers: buildHeaders(hasBody, init.headers)
     });
     if (!res.ok) {
       const detail = await res.text().catch(() => "");

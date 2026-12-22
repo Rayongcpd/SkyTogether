@@ -16,13 +16,14 @@ describe("Supabase persistence store", () => {
     });
 
     const modern = createSupabaseStore({
-      url: "https://demo.supabase.co/",
+      url: "https://demo.supabase.co/rest/v1/",
       key: "sb_secret_test_123",
       fetchImpl: fetchMock
     });
     await modern.saveDestination("VIP999", "paris");
     const modernHeaders = calls[0].init.headers as Record<string, string>;
     expect(modernHeaders.apikey).toBe("sb_secret_test_123");
+    expect(modernHeaders["Content-Type"]).toBe("application/json");
     expect(modernHeaders.Authorization).toBeUndefined();
     expect(calls[0].url).toBe("https://demo.supabase.co/rest/v1/sky_rooms?on_conflict=room_code");
 
@@ -88,5 +89,8 @@ describe("Supabase persistence store", () => {
 
     const deleteCalls = fetchMock.mock.calls.filter(([, init]) => init?.method === "DELETE");
     expect(deleteCalls).toHaveLength(2);
+    for (const [, init] of deleteCalls) {
+      expect((init?.headers as Record<string, string>)["Content-Type"]).toBeUndefined();
+    }
   });
 });
