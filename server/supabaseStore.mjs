@@ -1,0 +1,162 @@
+/**
+ * Lightweight Supabase PostgREST persistence adapter using native Node fetch (zero dependencies).
+ * Supports both modern `sb_secret_...` API keys and legacy JWT `service_role` keys.
+ */
+export function createSupabaseStore(options = {}) {
+  const rawUrl = options.url ?? process.env.SUPABASE_URL ?? "";
+  const baseUrl = String(rawUrl).trim().replace(/\/+$/, "");
+  const apiKey = String(
+    options.key ?? process.env.SUPABASE_SECRET_KEY ?? process.env.SUPABASE_SERVICE_ROLE_KEY ?? ""
+  ).trim();
+  const fetchFn = options.fetchImpl ?? globalThis.fetch;
+
+  if (!baseUrl || !apiKey || typeof fetchFn !== "function") {
+    return null;
+  }
+
+  function buildHeaders(extra = {}) {
+    const headers = {
+      apikey: apiKey,
+      "Content-Type": "application/json",
+      ...extra
+    };
+    // Legacy Supabase JWT keys (`eyJ...`) require Authorization: Bearer; new `sb_secret_...` keys only need apikey.
+    if (apiKey.startsWith("eyJ")) {
+      headers.Authorization = `Bearer ${apiKey}`;
+    }
+    return headers;
+  }
+
+  async function request(pathname, init = {}) {
+    const res = await fetchFn(`${baseUrl}/rest/v1${pathname}`, {
+      ...init,
+      headers: buildHeaders(init.headers)
+    });
+    if (!res.ok) {
+      const detail = await res.text().catch(() => "");
+      throw new Error(`Supabase REST ${res.status}: ${detail.slice(0, 200)}`);
+    }
+    return res;
+  }
+
+  return {
+    async loadRoom(roomCode, limit = 30) {
+      const encodedRoom = encodeURIComponent(roomCode);
+      try {
+        const [roomRes, lanternsRes] = await Promise.all([
+          request(`/sky_rooms?room_code=eq.${encodedRoom}&select=destination_id&limit=1`),
+          request(
+            `/sky_lanterns?room_code=eq.${encodedRoom}&select=id,text,tint,sender_name,created_at&order=created_at.desc&limit=${Math.max(1, Math.min(limit, 100))}`
+          )
+        ]);
+        const roomRows = await roomRes.json();
+        const lanternRows = await lanternsRes.json();
+
+        const destinationId =
+          Array.isArray(roomRows) && roomRows[0]?.destination_id
+            ? String(roomRows[0].destination_id)
+            : null;
+
+        const lanterns = Array.isArray(lanternRows)
+          ? lanternRows
+              .map((row) => ({
+                id: String(row.id ?? ""),
+                text: String(row.text ?? ""),
+                tint: ["gold", "rose", "jade"].includes(row.tint) ? row.tint : "gold",
+                senderName: String(row.sender_name ?? "เพื่อน"),
+                createdAt: row.created_at ? Date.parse(row.created_at) || Date.now() : Date.now()
+              }))
+              .filter((item) => item.id && item.text)
+              .reverse() // oldest -> newest
+          : [];
+
+        return { destinationId, lanterns };
+      } catch (err) {
+        console.warn("Supabase loadRoom failed:", err instanceof Error ? err.message : err);
+        return null;
+      }
+    },
+
+    async saveDestination(roomCode, destinationId) {
+      try {
+        await request("/sky_rooms?on_conflict=room_code", {
+          method: "POST",
+          headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
+          body: JSON.stringify({
+            room_code: roomCode,
+            destination_id: destinationId,
+            updated_at: new Date().toISOString()
+          })
+        });
+      } catch (err) {
+        console.warn("Supabase saveDestination failed:", err instanceof Error ? err.message : err);
+      }
+    },
+
+    async insertLantern(roomCode, lantern) {
+      try {
+        await request("/sky_lanterns", {
+          method: "POST",
+          headers: { Prefer: "return=minimal" },
+          body: JSON.stringify({
+            id: lantern.id,
+            room_code: roomCode,
+            text: lantern.text,
+            tint: lantern.tint,
+            sender_name: lantern.senderName,
+            created_at: new Date(lantern.createdAt).toISOString()
+          })
+        });
+      } catch (err) {
+        console.warn("Supabase insertLantern failed:", err instanceof Error ? err.message : err);
+      }
+    },
+
+    async upsertLanterns(roomCode, lanterns) {
+      if (!Array.isArray(lanterns) || lanterns.length === 0) return;
+      try {
+        await request("/sky_lanterns?on_conflict=id", {
+          method: "POST",
+          headers: { Prefer: "resolution=ignore-duplicates,return=minimal" },
+          body: JSON.stringify(
+            lanterns.map((lantern) => ({
+              id: lantern.id,
+              room_code: roomCode,
+              text: lantern.text,
+              tint: lantern.tint,
+              sender_name: lantern.senderName,
+              created_at: new Date(lantern.createdAt).toISOString()
+            }))
+          )
+        });
+      } catch (err) {
+        console.warn("Supabase upsertLanterns failed:", err instanceof Error ? err.message : err);
+      }
+    },
+
+    async deleteLantern(roomCode, id) {
+      const encodedRoom = encodeURIComponent(roomCode);
+      const encodedId = encodeURIComponent(id);
+      try {
+        await request(`/sky_lanterns?room_code=eq.${encodedRoom}&id=eq.${encodedId}`, {
+          method: "DELETE",
+          headers: { Prefer: "return=minimal" }
+        });
+      } catch (err) {
+        console.warn("Supabase deleteLantern failed:", err instanceof Error ? err.message : err);
+      }
+    },
+
+    async clearLanterns(roomCode) {
+      const encodedRoom = encodeURIComponent(roomCode);
+      try {
+        await request(`/sky_lanterns?room_code=eq.${encodedRoom}`, {
+          method: "DELETE",
+          headers: { Prefer: "return=minimal" }
+        });
+      } catch (err) {
+        console.warn("Supabase clearLanterns failed:", err instanceof Error ? err.message : err);
+      }
+    }
+  };
+}

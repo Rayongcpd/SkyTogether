@@ -61,6 +61,16 @@ npm start
 
 > เมื่อ Deploy เสร็จจะได้ลิงก์ `https://<name>.onrender.com` พร้อม HTTPS + WebSocket (`wss://`) สามารถส่งลิงก์ `?room=XXXXXX` ให้เพื่อนเข้าชมพร้อมกันข้ามเครื่องได้ทันที (แพ็กเกจฟรีจะพักเมื่อไม่มีผู้ใช้งาน ~15 นาที และจะตื่นเองภายใน ~30 วินาทีเมื่อเปิดใหม่)
 
+## เก็บโคมข้อความถาวรด้วย Supabase (สำหรับห้องพิเศษ)
+
+1. สร้างโปรเจกต์ฟรีบน [Supabase](https://supabase.com)
+2. เปิด **SQL Editor** แล้วรันสคริปต์ใน [supabase/schema.sql](supabase/schema.sql) (เปิด RLS โดยไม่เปิดสิทธิ์สาธารณะ — ปลอดภัย 100%)
+3. ใน Render Dashboard → **Environment** เพิ่มตัวแปรความลับ (ไม่ต้องใส่ลง GitHub):
+   - `SPECIAL_ROOM_CODE` — รหัสห้องพิเศษของคุณ
+   - `SUPABASE_URL` — Project URL จาก Supabase (Settings → Data API / API Keys)
+   - `SUPABASE_SECRET_KEY` — Secret key (`sb_secret_...` หรือ legacy `service_role` key)
+4. ตรวจสอบได้ที่ `https://<name>.onrender.com/health` ต้องได้ `"persistence":"supabase"`
+
 ## คีย์ลัด
 
 | ปุ่ม | การทำงาน |

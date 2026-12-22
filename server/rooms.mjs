@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { WebSocketServer } from "ws";
+import { createSupabaseStore } from "./supabaseStore.mjs";
 
 const MAX_SAVED_LANTERNS = 30;
 const ROOM_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -79,6 +80,9 @@ export function createRoomManager(options = {}) {
   const cleanupGraceMs = options.cleanupGraceMs ?? 30_000;
   const specialCode = sanitizeCode(options.specialRoomCode ?? process.env.SPECIAL_ROOM_CODE ?? "");
   const storagePath = options.storagePath ?? null;
+  const store = options.store ?? null;
+  let hydrated = false;
+  let hydratePromise = null;
 
   /** @type {Map<string, { code: string, destinationId: string, updatedAt: number, members: Map<string, { id: string, name: string, ws: any }>, lanterns: Array<{ id: string, text: string, tint: string, senderName: string, createdAt: number }>, cleanupTimer: any }>} */
   const rooms = new Map();
@@ -134,6 +138,41 @@ export function createRoomManager(options = {}) {
   }
 
   loadPersistedState();
+
+  function hydrateSpecialRoom() {
+    if (!store || !specialCode || hydrated) return Promise.resolve();
+    if (hydratePromise) return hydratePromise;
+    hydratePromise = (async () => {
+      try {
+        const remote = await store.loadRoom(specialCode, MAX_SAVED_LANTERNS);
+        if (remote) {
+          const room = ensureRoom(specialCode, remote.destinationId ?? "rayong");
+          if (remote.destinationId) {
+            room.destinationId = sanitizeDestination(remote.destinationId);
+          }
+          if (Array.isArray(remote.lanterns) && remote.lanterns.length > 0) {
+            const merged = new Map();
+            for (const item of [...room.lanterns, ...remote.lanterns]) {
+              const clean = sanitizeLanternRecord(item);
+              if (clean) merged.set(clean.id, clean);
+            }
+            room.lanterns = Array.from(merged.values())
+              .sort((a, b) => a.createdAt - b.createdAt)
+              .slice(-MAX_SAVED_LANTERNS);
+          }
+          persistState();
+        }
+      } finally {
+        hydrated = true;
+      }
+    })();
+    return hydratePromise;
+  }
+
+  // Kick off background hydration on startup when Supabase store is configured
+  if (store && specialCode) {
+    void hydrateSpecialRoom();
+  }
 
   function ensureRoom(code, destinationId = "rayong") {
     let room = rooms.get(code);
@@ -295,21 +334,31 @@ export function createRoomManager(options = {}) {
         return;
       }
 
-      let room = rooms.get(code);
       const special = isSpecialCode(code);
-      let created = false;
-      if (!room && special) {
-        room = ensureRoom(code, msg.destinationId);
-        created = true;
-        persistState();
-      }
-      if (!room) {
-        safeSend(ws, { type: "error", code: "ROOM_NOT_FOUND", message: "ไม่พบห้องรหัสนี้ กรุณาตรวจสอบอีกครั้ง" });
+      const proceedJoin = () => {
+        let room = rooms.get(code);
+        let created = false;
+        if (!room && special) {
+          room = ensureRoom(code, msg.destinationId);
+          created = true;
+          persistState();
+          if (store) void store.saveDestination(code, room.destinationId);
+        }
+        if (!room) {
+          safeSend(ws, { type: "error", code: "ROOM_NOT_FOUND", message: "ไม่พบห้องรหัสนี้ กรุณาตรวจสอบอีกครั้ง" });
+          return;
+        }
+
+        leaveCurrentRoom(ws);
+        joinMemberToRoom(ws, room, msg.name, created);
+      };
+
+      if (special && store && !hydrated) {
+        void hydrateSpecialRoom().then(proceedJoin);
         return;
       }
 
-      leaveCurrentRoom(ws);
-      joinMemberToRoom(ws, room, msg.name, created);
+      proceedJoin();
       return;
     }
 
@@ -347,7 +396,10 @@ export function createRoomManager(options = {}) {
         const destinationId = sanitizeDestination(msg.destinationId);
         room.destinationId = destinationId;
         room.updatedAt = Date.now();
-        if (special) persistState();
+        if (special) {
+          persistState();
+          if (store) void store.saveDestination(room.code, destinationId);
+        }
         broadcast(
           room,
           {
@@ -408,6 +460,7 @@ export function createRoomManager(options = {}) {
           }
           room.updatedAt = Date.now();
           persistState();
+          if (store) void store.insertLantern(room.code, lantern);
 
           safeSend(ws, {
             type: "lantern_saved",
@@ -453,6 +506,7 @@ export function createRoomManager(options = {}) {
         room.lanterns = next;
         room.updatedAt = Date.now();
         persistState();
+        if (store) void store.deleteLantern(room.code, id);
         broadcast(room, {
           type: "lanterns_updated",
           lanterns: room.lanterns
@@ -464,6 +518,7 @@ export function createRoomManager(options = {}) {
         room.lanterns = [];
         room.updatedAt = Date.now();
         persistState();
+        if (store) void store.clearLanterns(room.code);
         broadcast(room, {
           type: "lanterns_updated",
           lanterns: room.lanterns
@@ -488,6 +543,7 @@ export function createRoomManager(options = {}) {
         }
         room.updatedAt = Date.now();
         persistState();
+        if (store) void store.upsertLanterns(room.code, room.lanterns);
         broadcast(room, {
           type: "lanterns_updated",
           lanterns: room.lanterns
@@ -539,7 +595,8 @@ export function createRoomManager(options = {}) {
 export function attachRoomServer(httpServer) {
   const wss = new WebSocketServer({ noServer: true });
   const storagePath = path.resolve(process.cwd(), "data", "rooms-state.json");
-  const manager = createRoomManager({ storagePath });
+  const store = createSupabaseStore();
+  const manager = createRoomManager({ storagePath, store });
 
   const onUpgrade = (req, socket, head) => {
     try {
@@ -584,5 +641,5 @@ export function attachRoomServer(httpServer) {
     wss.close();
   });
 
-  return { wss, manager };
+  return { wss, manager, hasSupabase: Boolean(store) };
 }

@@ -161,4 +161,76 @@ describe("Watch Together room manager", () => {
     manager.handleClose(guest);
     expect(manager.getRoomCount()).toBe(0);
   });
+
+  it("hydrates special room lanterns from async store and writes through mutations", async () => {
+    const saved: Record<string, unknown>[] = [];
+    const deleted: string[] = [];
+    let cleared = false;
+
+    const mockStore = {
+      async loadRoom() {
+        return {
+          destinationId: "paris",
+          lanterns: [
+            {
+              id: "11111111-1111-1111-1111-111111111111",
+              text: "จากฐานข้อมูล",
+              tint: "gold",
+              senderName: "Host",
+              createdAt: 1797950000000
+            }
+          ]
+        };
+      },
+      async saveDestination() {},
+      async insertLantern(_code: string, lantern: Record<string, unknown>) {
+        saved.push(lantern);
+      },
+      async upsertLanterns() {},
+      async deleteLantern(_code: string, id: string) {
+        deleted.push(id);
+      },
+      async clearLanterns() {
+        cleared = true;
+      }
+    };
+
+    const manager = createRoomManager({
+      specialRoomCode: "VIP999",
+      store: mockStore,
+      cleanupGraceMs: 0
+    });
+    const client = makeFakeSocket();
+
+    // Wait for async hydration to finish when joining
+    manager.handleMessage(client, JSON.stringify({
+      type: "join_room",
+      code: "VIP999",
+      name: "Guest",
+      destinationId: "rayong"
+    }));
+    await new Promise((r) => setTimeout(r, 20));
+
+    expect(client.sent.at(-1)).toMatchObject({
+      type: "room_joined",
+      code: "VIP999",
+      destinationId: "paris",
+      isSpecial: true,
+      lanterns: [{ text: "จากฐานข้อมูล", senderName: "Host" }]
+    });
+
+    manager.handleMessage(client, JSON.stringify({
+      type: "send_lantern",
+      text: "บันทึกใหม่",
+      tint: "jade"
+    }));
+    expect(saved).toHaveLength(1);
+    const newId = saved[0].id as string;
+
+    manager.handleMessage(client, JSON.stringify({ type: "delete_lantern", id: newId }));
+    expect(deleted).toEqual([newId]);
+
+    manager.handleMessage(client, JSON.stringify({ type: "clear_lanterns" }));
+    expect(cleared).toBe(true);
+  });
 });

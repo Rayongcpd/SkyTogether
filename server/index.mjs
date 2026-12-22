@@ -41,7 +41,7 @@ const server = http.createServer((req, res) => {
     if (req.method === "HEAD") {
       res.end();
     } else {
-      res.end(JSON.stringify({ ok: true }));
+      res.end(serverHealthPayload);
     }
     return;
   }
@@ -64,7 +64,12 @@ const server = http.createServer((req, res) => {
   }
 });
 
-attachRoomServer(server);
+const { hasSupabase } = attachRoomServer(server);
+
+const serverHealthPayload = JSON.stringify({
+  ok: true,
+  persistence: hasSupabase ? "supabase" : "local"
+});
 
 server.listen(PORT, "0.0.0.0", () => {
   console.log(`SkyTogether server running at http://0.0.0.0:${PORT}`);

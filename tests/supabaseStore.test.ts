@@ -1,0 +1,92 @@
+import { describe, expect, it, vi } from "vitest";
+// @ts-expect-error ESM server helper without separate .d.ts
+import { createSupabaseStore } from "../server/supabaseStore.mjs";
+
+describe("Supabase persistence store", () => {
+  it("returns null when URL or key is missing", () => {
+    expect(createSupabaseStore({ url: "", key: "" })).toBeNull();
+    expect(createSupabaseStore({ url: "https://demo.supabase.co", key: "" })).toBeNull();
+  });
+
+  it("uses apikey only for modern sb_secret_ keys and adds Bearer for legacy JWT keys", async () => {
+    const calls: Array<{ url: string; init: RequestInit }> = [];
+    const fetchMock = vi.fn(async (url: string, init: RequestInit = {}) => {
+      calls.push({ url, init });
+      return new Response(JSON.stringify([]), { status: 200 });
+    });
+
+    const modern = createSupabaseStore({
+      url: "https://demo.supabase.co/",
+      key: "sb_secret_test_123",
+      fetchImpl: fetchMock
+    });
+    await modern.saveDestination("VIP999", "paris");
+    const modernHeaders = calls[0].init.headers as Record<string, string>;
+    expect(modernHeaders.apikey).toBe("sb_secret_test_123");
+    expect(modernHeaders.Authorization).toBeUndefined();
+    expect(calls[0].url).toBe("https://demo.supabase.co/rest/v1/sky_rooms?on_conflict=room_code");
+
+    const legacy = createSupabaseStore({
+      url: "https://demo.supabase.co",
+      key: "eyJtest.legacy.jwt",
+      fetchImpl: fetchMock
+    });
+    await legacy.saveDestination("VIP999", "fuji");
+    const legacyHeaders = calls[1].init.headers as Record<string, string>;
+    expect(legacyHeaders.apikey).toBe("eyJtest.legacy.jwt");
+    expect(legacyHeaders.Authorization).toBe("Bearer eyJtest.legacy.jwt");
+  });
+
+  it("loads room & reverses lanterns to oldest-first and persists CRUD mutations", async () => {
+    const fetchMock = vi.fn(async (url: string, _init?: RequestInit) => {
+      if (url.includes("/sky_rooms?")) {
+        return new Response(JSON.stringify([{ destination_id: "dubai" }]), { status: 200 });
+      }
+      if (url.includes("/sky_lanterns?")) {
+        return new Response(
+          JSON.stringify([
+            {
+              id: "22222222-2222-2222-2222-222222222222",
+              text: "ล่าสุด",
+              tint: "jade",
+              sender_name: "B",
+              created_at: "2026-12-22T15:05:00.000Z"
+            },
+            {
+              id: "11111111-1111-1111-1111-111111111111",
+              text: "แรกสุด",
+              tint: "rose",
+              sender_name: "A",
+              created_at: "2026-12-22T15:00:00.000Z"
+            }
+          ]),
+          { status: 200 }
+        );
+      }
+      return new Response(null, { status: 204 });
+    });
+
+    const store = createSupabaseStore({
+      url: "https://demo.supabase.co",
+      key: "sb_secret_demo",
+      fetchImpl: fetchMock
+    });
+
+    const loaded = await store.loadRoom("VIP999", 30);
+    expect(loaded.destinationId).toBe("dubai");
+    expect(loaded.lanterns.map((l: { text: string }) => l.text)).toEqual(["แรกสุด", "ล่าสุด"]);
+
+    await store.insertLantern("VIP999", {
+      id: "33333333-3333-3333-3333-333333333333",
+      text: "hello",
+      tint: "gold",
+      senderName: "A",
+      createdAt: 1797954000000
+    });
+    await store.deleteLantern("VIP999", "33333333-3333-3333-3333-333333333333");
+    await store.clearLanterns("VIP999");
+
+    const deleteCalls = fetchMock.mock.calls.filter(([, init]) => init?.method === "DELETE");
+    expect(deleteCalls).toHaveLength(2);
+  });
+});
