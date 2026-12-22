@@ -110,20 +110,44 @@ let lastDragLaunchMs = 0;
 // ============================================================================
 // 2. RESIZE & SCENE INITIALIZATION
 // ============================================================================
-function rebuildAll(): void {
-  const rect = el.stage.getBoundingClientRect();
-  width = Math.max(320, Math.floor(rect.width));
-  height = Math.max(260, Math.floor(rect.height));
+let lastBuiltWidth = 0;
+let lastBuiltHeight = 0;
+let lastBuiltDpr = 0;
+let lastBuiltQuality: QualityLevel | null = null;
+
+function rebuildAll(force = false): void {
+  const vv = window.visualViewport;
+  const rawW = el.stage.clientWidth || vv?.width || window.innerWidth;
+  const rawH = el.stage.clientHeight || vv?.height || window.innerHeight;
+  const nextW = Math.max(320, Math.floor(rawW));
+  const nextH = Math.max(260, Math.floor(rawH));
   const maxDpr = settings.quality === "high" ? 2 : settings.quality === "medium" ? 1.5 : 1;
-  dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
+  const nextDpr = Math.min(window.devicePixelRatio || 1, maxDpr);
+
+  if (
+    !force &&
+    nextW === lastBuiltWidth &&
+    nextH === lastBuiltHeight &&
+    nextDpr === lastBuiltDpr &&
+    settings.quality === lastBuiltQuality
+  ) {
+    return;
+  }
+
+  width = nextW;
+  height = nextH;
+  dpr = nextDpr;
+  lastBuiltWidth = nextW;
+  lastBuiltHeight = nextH;
+  lastBuiltDpr = nextDpr;
+  lastBuiltQuality = settings.quality;
 
   el.canvas.width = Math.floor(width * dpr);
   el.canvas.height = Math.floor(height * dpr);
-  el.canvas.style.width = `${width}px`;
-  el.canvas.style.height = `${height}px`;
   canvasCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-  horizonY = Math.round(height * (width < 640 ? 0.67 : 0.69));
+  const isPortraitMobile = width < 640 && height > width;
+  horizonY = Math.round(height * (isPortraitMobile ? 0.62 : width < 640 ? 0.65 : 0.69));
 
   sky.init(width, height, horizonY, settings.quality);
   water.init(width, horizonY, settings.quality);
@@ -134,7 +158,15 @@ function rebuildAll(): void {
   scenes[currentDestId].init(width, height, horizonY, dpr, settings.quality);
 }
 
-window.addEventListener("resize", rebuildAll);
+const scheduleRebuild = () => rebuildAll(false);
+window.addEventListener("resize", scheduleRebuild);
+window.addEventListener("load", scheduleRebuild);
+window.addEventListener("orientationchange", () => window.setTimeout(scheduleRebuild, 120));
+window.visualViewport?.addEventListener("resize", scheduleRebuild);
+if (typeof ResizeObserver !== "undefined") {
+  const stageResizeObserver = new ResizeObserver(scheduleRebuild);
+  stageResizeObserver.observe(el.stage);
+}
 
 // ============================================================================
 // 3. WATCH TOGETHER ROOM CLIENT
@@ -520,7 +552,7 @@ el.qualityGroup.querySelectorAll<HTMLButtonElement>(".seg-btn").forEach((btn) =>
     settings.quality = q;
     saveSettings();
     syncSettingsUI(el, settings);
-    rebuildAll();
+    rebuildAll(true);
     showToast(el, q === "high" ? "ปรับคุณภาพกราฟิก: สูง" : q === "medium" ? "ปรับคุณภาพกราฟิก: กลาง" : "ปรับคุณภาพกราฟิก: ประหยัดพลังงาน");
   });
 });
@@ -668,7 +700,7 @@ window.addEventListener("keydown", (e) => {
 // ============================================================================
 // 7. INITIALIZE
 // ============================================================================
-rebuildAll();
+rebuildAll(true);
 
 // Handle ?room=XXXXXX invite URL
 const params = new URLSearchParams(window.location.search);
