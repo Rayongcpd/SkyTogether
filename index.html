@@ -46,7 +46,7 @@
 
         <button type="button" class="hud-btn" id="lanternBtn" title="ปล่อยโคมข้อความขึ้นท้องฟ้า (L)">
           <svg viewBox="0 0 24 24"><path d="M12 2c3.5 0 6 3 6 7 0 3.5-2 6-3 7H9c-1-1-3-3.5-3-7 0-4 2.5-7 6-7z"/><path d="M9 16v2a3 3 0 0 0 6 0v-2"/><path d="M12 10v2"/></svg>
-          <span class="btn-label-sm-hide">โคมข้อความ</span>
+          <span class="btn-label-sm-hide" id="lanternBtnLabel">โคมข้อความ</span>
         </button>
 
         <button type="button" class="hud-btn icon-only" id="snapshotBtn" title="ถ่ายภาพหน้าจอเป็น PNG (S)" aria-label="ถ่ายภาพหน้าจอ">
@@ -93,6 +93,16 @@
       </div>
       <input type="text" id="lanternInput" class="glass-input" maxlength="48" placeholder="พิมพ์ข้อความสั้นๆ ที่อยากฝากฟ้า..." />
       <button type="button" class="btn-gold" id="sendLanternBtn">ปล่อยโคมลอย</button>
+
+      <div class="saved-lanterns-section" id="savedLanternsSection" style="display:none;">
+        <div class="saved-lanterns-header">
+          <span id="savedLanternsTitle">โคมข้อความที่ฝากไว้ (0)</span>
+          <button type="button" class="text-link-btn" id="clearLanternsBtn" style="display:none;">ล้างทั้งหมด</button>
+        </div>
+        <div class="saved-lanterns-list" id="savedLanternsList">
+          <div class="saved-empty">ยังไม่มีโคมข้อความฝากไว้</div>
+        </div>
+      </div>
     </div>
 
     <!-- Settings Popover -->
@@ -172,7 +182,7 @@
         </div>
 
         <div id="roomSetupView" style="display:flex;flex-direction:column;gap:12px;">
-          <p class="modal-sub">สร้างห้องแล้วส่งรหัสหรือลิงก์ให้เพื่อน เพื่อจุดพลุ เปลี่ยนเมืองรอบโลก ส่งรีแอ็กชัน และปล่อยโคมข้อความบนท้องฟ้าเดียวกันแบบเรียลไทม์</p>
+          <p class="modal-sub">สร้างห้องและส่งรหัสให้เพื่อน เพื่อจุดพลุ เปลี่ยนเมืองรอบโลก ส่งรีแอ็กชัน และปล่อยโคมข้อความบนท้องฟ้าเดียวกันแบบเรียลไทม์</p>
 
           <div class="field-group">
             <label class="field-label" for="displayNameInput">ชื่อเล่นของคุณ</label>
@@ -189,18 +199,26 @@
           </div>
 
           <div id="panelJoin" style="display:none;flex-direction:column;gap:10px;">
-            <input type="text" id="joinCodeInput" class="glass-input" maxlength="6" placeholder="กรอกรหัสห้อง 6 ตัว เช่น SKY889" style="text-transform:uppercase;letter-spacing:0.16em;font-family:var(--mono-font);" />
+            <input type="text" id="joinCodeInput" class="glass-input" maxlength="16" placeholder="กรอกรหัสห้อง เช่น SKY889" style="text-transform:uppercase;letter-spacing:0.16em;font-family:var(--mono-font);" />
             <button type="button" class="btn-gold" id="joinRoomConfirmBtn">เข้าห้องกับเพื่อน</button>
           </div>
         </div>
 
         <div id="roomActiveView" style="display:none;flex-direction:column;gap:12px;">
           <span class="transport-badge" id="transportBadge">● เชื่อมต่อสดออนไลน์</span>
-          <p class="modal-sub">ส่งรหัสหรือลิงก์ด้านล่างให้เพื่อนเข้ามาชมพลุด้วยกันได้เลย</p>
+          <p class="modal-sub" id="roomActiveHint">ส่งรหัสหรือลิงก์ด้านล่างให้เพื่อนเข้ามาชมพลุด้วยกันได้เลย</p>
 
           <div class="room-code-box">
             <span class="room-code-text" id="activeRoomCode">------</span>
             <button type="button" class="btn-gold" id="copyRoomBtn" style="padding:6px 12px;font-size:12px;">คัดลอกรหัส</button>
+          </div>
+
+          <div class="field-group">
+            <label class="field-label" for="activeNameInput">ชื่อเล่นของคุณ</label>
+            <div class="name-row">
+              <input type="text" id="activeNameInput" class="glass-input" maxlength="16" placeholder="เช่น มิน, บอล, ฟ้า..." />
+              <button type="button" class="btn-gold" id="saveNameBtn" style="white-space:nowrap;">บันทึกชื่อ</button>
+            </div>
           </div>
 
           <div class="field-group">

@@ -5,7 +5,8 @@ import type {
   LanternTint,
   PaletteId,
   QualityLevel,
-  RoomState
+  RoomState,
+  SavedLantern
 } from "../types";
 import { DESTINATIONS, getDestination } from "../config/destinations";
 import { PALETTES, SHAPES } from "../config/fireworks";
@@ -30,11 +31,16 @@ export interface HudElements {
   watchTogetherBtn: HTMLButtonElement;
   watchTogetherLabel: HTMLElement;
   lanternBtn: HTMLButtonElement;
+  lanternBtnLabel: HTMLElement;
   lanternPopover: HTMLElement;
   closeLanternBtn: HTMLButtonElement;
   lanternInput: HTMLInputElement;
   sendLanternBtn: HTMLButtonElement;
   quickWishChips: HTMLElement;
+  savedLanternsSection: HTMLElement;
+  savedLanternsTitle: HTMLElement;
+  savedLanternsList: HTMLElement;
+  clearLanternsBtn: HTMLButtonElement;
   snapshotBtn: HTMLButtonElement;
   soundBtn: HTMLButtonElement;
   soundIconOff: SVGElement;
@@ -52,7 +58,10 @@ export interface HudElements {
   closeModalBtn: HTMLButtonElement;
   roomSetupView: HTMLElement;
   roomActiveView: HTMLElement;
+  roomActiveHint: HTMLElement;
   displayNameInput: HTMLInputElement;
+  activeNameInput: HTMLInputElement;
+  saveNameBtn: HTMLButtonElement;
   tabCreate: HTMLButtonElement;
   tabJoin: HTMLButtonElement;
   panelCreate: HTMLElement;
@@ -95,11 +104,16 @@ export function getHudElements(): HudElements {
     watchTogetherBtn: byId("watchTogetherBtn"),
     watchTogetherLabel: byId("watchTogetherLabel"),
     lanternBtn: byId("lanternBtn"),
+    lanternBtnLabel: byId("lanternBtnLabel"),
     lanternPopover: byId("lanternPopover"),
     closeLanternBtn: byId("closeLanternBtn"),
     lanternInput: byId("lanternInput"),
     sendLanternBtn: byId("sendLanternBtn"),
     quickWishChips: byId("quickWishChips"),
+    savedLanternsSection: byId("savedLanternsSection"),
+    savedLanternsTitle: byId("savedLanternsTitle"),
+    savedLanternsList: byId("savedLanternsList"),
+    clearLanternsBtn: byId("clearLanternsBtn"),
     snapshotBtn: byId("snapshotBtn"),
     soundBtn: byId("soundBtn"),
     soundIconOff: byId("soundIconOff"),
@@ -117,7 +131,10 @@ export function getHudElements(): HudElements {
     closeModalBtn: byId("closeModalBtn"),
     roomSetupView: byId("roomSetupView"),
     roomActiveView: byId("roomActiveView"),
+    roomActiveHint: byId("roomActiveHint"),
     displayNameInput: byId("displayNameInput"),
+    activeNameInput: byId("activeNameInput"),
+    saveNameBtn: byId("saveNameBtn"),
     tabCreate: byId("tabCreate"),
     tabJoin: byId("tabJoin"),
     panelCreate: byId("panelCreate"),
@@ -240,10 +257,15 @@ export function syncRoomUI(el: HudElements, room: RoomState): void {
   el.reactionBar.classList.toggle("visible", inRoom);
 
   if (inRoom && room.code) {
-    el.watchTogetherLabel.textContent = `ห้อง ${room.code} • ${room.members.length} คน`;
+    el.watchTogetherLabel.textContent = room.isSpecial
+      ? `★ ${room.code} • ${room.members.length} คน`
+      : `ห้อง ${room.code} • ${room.members.length} คน`;
     el.roomSetupView.style.display = "none";
     el.roomActiveView.style.display = "flex";
     el.activeRoomCode.textContent = room.code;
+    el.roomActiveHint.textContent = room.isSpecial
+      ? "ห้องพิเศษถาวร ✨ โคมข้อความที่ปล่อยไว้จะลอยรอให้เพื่อนเข้ามาเห็นเสมอ"
+      : "ส่งรหัสหรือลิงก์ด้านล่างให้เพื่อนเข้ามาชมพลุด้วยกันได้เลย";
     el.memberCountLabel.textContent = `กำลังชมอยู่ด้วยกัน (${room.members.length} คน)`;
     el.transportBadge.textContent =
       room.transport === "online"
@@ -262,6 +284,78 @@ export function syncRoomUI(el: HudElements, room: RoomState): void {
     el.roomSetupView.style.display = "flex";
     el.roomActiveView.style.display = "none";
   }
+}
+
+function formatLanternTime(ts: number): string {
+  try {
+    return new Intl.DateTimeFormat("th-TH", {
+      day: "numeric",
+      month: "short",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false
+    }).format(new Date(ts));
+  } catch {
+    return "";
+  }
+}
+
+export function renderSavedLanterns(
+  el: HudElements,
+  lanterns: SavedLantern[],
+  isSpecial: boolean,
+  onDelete: (id: string) => void
+): void {
+  el.savedLanternsSection.style.display = isSpecial ? "flex" : "none";
+  el.savedLanternsTitle.textContent = `โคมข้อความที่ฝากไว้ (${lanterns.length})`;
+  el.lanternBtnLabel.textContent =
+    isSpecial && lanterns.length > 0 ? `โคมข้อความ (${lanterns.length})` : "โคมข้อความ";
+  el.clearLanternsBtn.style.display = isSpecial && lanterns.length > 0 ? "inline-flex" : "none";
+
+  el.savedLanternsList.innerHTML = "";
+  if (!isSpecial || lanterns.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "saved-empty";
+    empty.textContent = "ยังไม่มีโคมข้อความฝากไว้";
+    el.savedLanternsList.appendChild(empty);
+    return;
+  }
+
+  [...lanterns].reverse().forEach((item) => {
+    const row = document.createElement("div");
+    row.className = "saved-lantern-item";
+
+    const dot = document.createElement("span");
+    dot.className = `saved-lantern-dot ${item.tint}`;
+
+    const body = document.createElement("div");
+    body.className = "saved-lantern-body";
+
+    const text = document.createElement("div");
+    text.className = "saved-lantern-text";
+    text.textContent = item.text;
+
+    const meta = document.createElement("div");
+    meta.className = "saved-lantern-meta";
+    const timeStr = formatLanternTime(item.createdAt);
+    meta.textContent = timeStr ? `${item.senderName} • ${timeStr}` : item.senderName;
+
+    body.appendChild(text);
+    body.appendChild(meta);
+
+    const del = document.createElement("button");
+    del.type = "button";
+    del.className = "saved-lantern-del";
+    del.title = "ลบโคมข้อความนี้";
+    del.setAttribute("aria-label", "ลบโคมข้อความนี้");
+    del.textContent = "×";
+    del.addEventListener("click", () => onDelete(item.id));
+
+    row.appendChild(dot);
+    row.appendChild(body);
+    row.appendChild(del);
+    el.savedLanternsList.appendChild(row);
+  });
 }
 
 export function copyText(text: string): void {

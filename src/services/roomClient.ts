@@ -1,4 +1,4 @@
-import type { DestinationId, LanternTint, RoomMember, RoomState } from "../types";
+import type { DestinationId, LanternTint, RoomMember, RoomState, SavedLantern } from "../types";
 
 export interface RoomClientCallbacks {
   onStateChange: (state: RoomState) => void;
@@ -10,7 +10,8 @@ export interface RoomClientCallbacks {
     senderName: string;
   }) => void;
   onFinale: (payload: { paletteId: string; senderName: string }) => void;
-  onLantern: (payload: { text: string; tint: LanternTint; senderName: string }) => void;
+  onLantern: (payload: { id?: string; text: string; tint: LanternTint; senderName: string; createdAt?: number }) => void;
+  onLanternsUpdated: (lanterns: SavedLantern[], initial: boolean, isSpecial: boolean) => void;
   onDestination: (payload: { destinationId: DestinationId; byName: string }) => void;
   onReaction: (payload: { emoji: string; senderName: string; xNorm: number }) => void;
   onToast: (message: string) => void;
@@ -19,15 +20,49 @@ export interface RoomClientCallbacks {
 const CHANNEL_NAME = "skytogether-room-v1";
 const CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
-function makeCode(): string {
+function makeRandomCode(): string {
   let out = "";
   for (let i = 0; i < 6; i++) out += CHARS[(Math.random() * CHARS.length) | 0];
   return out;
 }
 
+function getLanternCacheKey(code: string): string {
+  return `skytogether-lanterns-${code.toUpperCase()}`;
+}
+
+function loadCachedLanterns(code: string): SavedLantern[] {
+  try {
+    const raw = localStorage.getItem(getLanternCacheKey(code));
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item): item is SavedLantern =>
+        item &&
+        typeof item === "object" &&
+        typeof item.id === "string" &&
+        typeof item.text === "string" &&
+        typeof item.senderName === "string" &&
+        typeof item.createdAt === "number" &&
+        ["gold", "rose", "jade"].includes(item.tint)
+    );
+  } catch {
+    return [];
+  }
+}
+
+function saveCachedLanterns(code: string, lanterns: SavedLantern[]): void {
+  try {
+    localStorage.setItem(getLanternCacheKey(code), JSON.stringify(lanterns.slice(-30)));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 /**
- * Watch Together client using WebSocket `/ws` with automatic BroadcastChannel fallback
- * for static hosting / offline multi-tab sync.
+ * Watch Together client using WebSocket `/ws` with BroadcastChannel fallback.
+ * Normal visitors create/join random rooms; entering the server-configured
+ * `SPECIAL_ROOM_CODE` automatically unlocks a permanent room with saved lanterns.
  */
 export class RoomClient {
   private cb: RoomClientCallbacks;
@@ -39,11 +74,12 @@ export class RoomClient {
     memberId: null,
     members: [],
     transport: "none",
-    destinationId: "rayong"
+    destinationId: "rayong",
+    isSpecial: false
   };
+  private lanterns: SavedLantern[] = [];
   private displayName = "เพื่อน";
   private lastDest: DestinationId = "rayong";
-  private pendingJoin: { action: "create" | "join"; code?: string; name: string; dest: DestinationId } | null = null;
 
   constructor(cb: RoomClientCallbacks) {
     this.cb = cb;
@@ -53,8 +89,20 @@ export class RoomClient {
     return this.state;
   }
 
+  getLanterns(): SavedLantern[] {
+    return this.lanterns;
+  }
+
   private emitState(): void {
     this.cb.onStateChange({ ...this.state, members: [...this.state.members] });
+  }
+
+  private setLanterns(next: SavedLantern[], initial = false): void {
+    this.lanterns = next;
+    if (this.state.code && this.state.isSpecial) {
+      saveCachedLanterns(this.state.code, next);
+    }
+    this.cb.onLanternsUpdated([...next], initial, Boolean(this.state.isSpecial));
   }
 
   private startKeepalive(): void {
@@ -100,7 +148,7 @@ export class RoomClient {
         const timeout = window.setTimeout(() => {
           ws.close();
           done(false);
-        }, 2800);
+        }, 4000);
 
         ws.addEventListener("open", () => {
           window.clearTimeout(timeout);
@@ -146,21 +194,35 @@ export class RoomClient {
 
     switch (msg.type) {
       case "room_joined": {
+        const code = String(msg.code ?? "");
+        const isSpecial = Boolean(msg.isSpecial);
         this.state = {
-          code: String(msg.code ?? ""),
+          code,
           memberId: String(msg.memberId ?? ""),
           members: (Array.isArray(msg.members) ? msg.members : []) as RoomMember[],
           transport: "online",
-          destinationId: (msg.destinationId as DestinationId) ?? this.lastDest
+          destinationId: (msg.destinationId as DestinationId) ?? this.lastDest,
+          isSpecial
         };
         this.emitState();
-        if (msg.created) {
-          this.cb.onToast(`สร้างห้อง ${this.state.code} สำเร็จแล้ว`);
-        } else {
-          this.cb.onToast(`เข้าห้อง ${this.state.code} เรียบร้อยแล้ว`);
-          if (this.state.destinationId !== this.lastDest) {
-            this.cb.onDestination({ destinationId: this.state.destinationId, byName: "ห้อง" });
+
+        if (isSpecial) {
+          const serverLanterns = Array.isArray(msg.lanterns) ? (msg.lanterns as SavedLantern[]) : [];
+          const cached = loadCachedLanterns(code);
+          if (serverLanterns.length === 0 && cached.length > 0) {
+            this.setLanterns(cached, true);
+            this.emit({ type: "sync_lanterns", lanterns: cached });
+          } else {
+            this.setLanterns(serverLanterns, true);
           }
+          this.cb.onToast(`เข้าห้องพิเศษ ${code} เรียบร้อยแล้ว ✨`);
+        } else {
+          this.setLanterns([], false);
+          this.cb.onToast(msg.created ? `สร้างห้อง ${code} สำเร็จแล้ว` : `เข้าห้อง ${code} เรียบร้อยแล้ว`);
+        }
+
+        if (this.state.destinationId !== this.lastDest && !msg.created) {
+          this.cb.onDestination({ destinationId: this.state.destinationId, byName: "ห้อง" });
         }
         break;
       }
@@ -181,14 +243,17 @@ export class RoomClient {
           memberId: null,
           members: [],
           transport: "none",
-          destinationId: this.lastDest
+          destinationId: this.lastDest,
+          isSpecial: false
         };
+        this.setLanterns([], false);
         this.emitState();
         break;
       }
       case "destination_changed": {
         const destId = msg.destinationId as DestinationId;
         this.state.destinationId = destId;
+        this.lastDest = destId;
         this.cb.onDestination({
           destinationId: destId,
           byName: String(msg.byName ?? "เพื่อน")
@@ -212,12 +277,29 @@ export class RoomClient {
         });
         break;
       }
+      case "lantern_saved": {
+        if (this.state.isSpecial && Array.isArray(msg.lanterns)) {
+          this.setLanterns(msg.lanterns as SavedLantern[], false);
+        }
+        break;
+      }
       case "lantern": {
+        if (this.state.isSpecial && Array.isArray(msg.lanterns)) {
+          this.setLanterns(msg.lanterns as SavedLantern[], false);
+        }
         this.cb.onLantern({
+          id: typeof msg.id === "string" ? msg.id : undefined,
           text: String(msg.text ?? ""),
           tint: (["gold", "rose", "jade"].includes(String(msg.tint)) ? msg.tint : "gold") as LanternTint,
-          senderName: String(msg.senderName ?? "เพื่อน")
+          senderName: String(msg.senderName ?? "เพื่อน"),
+          createdAt: Number(msg.createdAt ?? Date.now())
         });
+        break;
+      }
+      case "lanterns_updated": {
+        if (this.state.isSpecial && Array.isArray(msg.lanterns)) {
+          this.setLanterns(msg.lanterns as SavedLantern[], false);
+        }
         break;
       }
       case "reaction": {
@@ -253,7 +335,8 @@ export class RoomClient {
       memberId,
       members: [{ id: memberId, name }],
       transport: "local-tabs",
-      destinationId
+      destinationId,
+      isSpecial: false
     };
     this.emitState();
 
@@ -341,10 +424,10 @@ export class RoomClient {
   async createRoom(name: string, destinationId: DestinationId): Promise<void> {
     this.displayName = name.trim() || "เพื่อน";
     this.lastDest = destinationId;
-    this.pendingJoin = { action: "create", name: this.displayName, dest: destinationId };
 
     const ok = await this.connectWs();
     if (ok && this.ws) {
+      this.closeLocalChannel();
       this.ws.send(
         JSON.stringify({
           type: "create_room",
@@ -352,13 +435,10 @@ export class RoomClient {
           destinationId
         })
       );
-      this.pendingJoin = null;
       return;
     }
 
-    // Fallback to BroadcastChannel
-    this.enableLocalChannel(makeCode(), this.displayName, destinationId);
-    this.pendingJoin = null;
+    this.enableLocalChannel(makeRandomCode(), this.displayName, destinationId);
   }
 
   async joinRoom(code: string, name: string, destinationId: DestinationId): Promise<void> {
@@ -369,23 +449,22 @@ export class RoomClient {
     }
     this.displayName = name.trim() || "เพื่อน";
     this.lastDest = destinationId;
-    this.pendingJoin = { action: "join", code: cleanCode, name: this.displayName, dest: destinationId };
 
     const ok = await this.connectWs();
     if (ok && this.ws) {
+      this.closeLocalChannel();
       this.ws.send(
         JSON.stringify({
           type: "join_room",
           code: cleanCode,
-          name: this.displayName
+          name: this.displayName,
+          destinationId
         })
       );
-      this.pendingJoin = null;
       return;
     }
 
     this.enableLocalChannel(cleanCode, this.displayName, destinationId);
-    this.pendingJoin = null;
   }
 
   leaveRoom(): void {
@@ -399,10 +478,25 @@ export class RoomClient {
       memberId: null,
       members: [],
       transport: "none",
-      destinationId: this.lastDest
+      destinationId: this.lastDest,
+      isSpecial: false
     };
+    this.setLanterns([], false);
     this.emitState();
     this.cb.onToast("ออกจากห้องแล้ว");
+  }
+
+  updateName(name: string): void {
+    const clean = name.trim() || "เพื่อน";
+    this.displayName = clean;
+    if (this.state.transport === "online" && this.ws && this.ws.readyState === WebSocket.OPEN) {
+      this.ws.send(JSON.stringify({ type: "update_name", name: clean }));
+    } else if (this.state.memberId) {
+      this.state.members = this.state.members.map((m) =>
+        m.id === this.state.memberId ? { ...m, name: clean } : m
+      );
+      this.emitState();
+    }
   }
 
   private emit(payload: Record<string, unknown>): void {
@@ -434,7 +528,22 @@ export class RoomClient {
   }
 
   sendLantern(text: string, tint: LanternTint): void {
-    this.emit({ type: "send_lantern", text, tint });
+    const cleanText = text.trim().slice(0, 48);
+    if (!cleanText) return;
+    this.emit({ type: "send_lantern", text: cleanText, tint });
+  }
+
+  deleteLantern(id: string): void {
+    if (!this.state.isSpecial) return;
+    const next = this.lanterns.filter((l) => l.id !== id);
+    this.setLanterns(next, false);
+    this.emit({ type: "delete_lantern", id });
+  }
+
+  clearLanterns(): void {
+    if (!this.state.isSpecial) return;
+    this.setLanterns([], false);
+    this.emit({ type: "clear_lanterns" });
   }
 
   sendReaction(emoji: string, xNorm?: number): void {
@@ -448,6 +557,5 @@ export class RoomClient {
       this.ws.close();
       this.ws = null;
     }
-    void this.pendingJoin;
   }
 }

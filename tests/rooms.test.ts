@@ -14,12 +14,85 @@ function makeFakeSocket() {
 }
 
 describe("Watch Together room manager", () => {
-  it("creates rooms, joins members, syncs destination/fireworks/lanterns, and cleans up", () => {
-    const manager = createRoomManager({ cleanupGraceMs: 0 });
+  it("opens the env-configured special room automatically and persists wish lanterns", () => {
+    const manager = createRoomManager({ specialRoomCode: "VIP999", cleanupGraceMs: 0 });
+    const first = makeFakeSocket();
+    const second = makeFakeSocket();
+
+    // First member joins the special room directly without creating it first
+    manager.handleMessage(first, JSON.stringify({
+      type: "join_room",
+      code: "vip999",
+      name: "Host",
+      destinationId: "fuji"
+    }));
+    expect(first.sent.at(-1)).toMatchObject({
+      type: "room_joined",
+      code: "VIP999",
+      destinationId: "fuji",
+      isSpecial: true,
+      lanterns: []
+    });
+
+    // First member leaves a wish lantern and disconnects
+    manager.handleMessage(first, JSON.stringify({
+      type: "send_lantern",
+      text: "รอมาดูพลุด้วยกันนะ",
+      tint: "rose"
+    }));
+    const savedReply = first.sent.at(-1);
+    expect(savedReply?.type).toBe("lantern_saved");
+    const lanternId = (savedReply?.lantern as { id: string }).id;
+    expect(lanternId).toBeTruthy();
+
+    manager.handleClose(first);
+    // Special room remains alive even with 0 members
+    expect(manager.getRoomCount()).toBe(1);
+    expect(manager.getRoom("VIP999")?.lanterns).toHaveLength(1);
+
+    // Second member joins later and receives saved lantern immediately
+    manager.handleMessage(second, JSON.stringify({
+      type: "join_room",
+      code: "VIP999",
+      name: "Guest",
+      destinationId: "rayong"
+    }));
+    const secondJoin = second.sent.at(-1);
+    expect(secondJoin).toMatchObject({
+      type: "room_joined",
+      code: "VIP999",
+      destinationId: "fuji",
+      isSpecial: true
+    });
+    expect(secondJoin?.lanterns as unknown[]).toHaveLength(1);
+    expect((secondJoin?.lanterns as { text: string; senderName: string; tint: string }[])[0]).toMatchObject({
+      text: "รอมาดูพลุด้วยกันนะ",
+      senderName: "Host",
+      tint: "rose"
+    });
+
+    // Rename member updates room_state
+    manager.handleMessage(second, JSON.stringify({ type: "update_name", name: "Guest2" }));
+    expect(second.sent.at(-1)).toMatchObject({
+      type: "room_state",
+      members: [{ name: "Guest2" }]
+    });
+
+    // Delete lantern broadcasts updated list
+    manager.handleMessage(second, JSON.stringify({ type: "delete_lantern", id: lanternId }));
+    expect(second.sent.at(-1)).toMatchObject({
+      type: "lanterns_updated",
+      lanterns: []
+    });
+    expect(manager.getRoom("VIP999")?.lanterns).toHaveLength(0);
+  });
+
+  it("generates random codes for normal rooms, broadcasts events, and cleans up when empty", () => {
+    const manager = createRoomManager({ specialRoomCode: "VIP999", cleanupGraceMs: 0 });
     const host = makeFakeSocket();
     const guest = makeFakeSocket();
 
-    // Host creates room
+    // Host creates random room
     manager.handleMessage(host, JSON.stringify({
       type: "create_room",
       name: "มิน",
@@ -28,18 +101,23 @@ describe("Watch Together room manager", () => {
 
     const createdMsg = host.sent.at(-1);
     expect(createdMsg?.type).toBe("room_joined");
+    expect(createdMsg?.isSpecial).toBe(false);
     const code = createdMsg?.code as string;
     expect(code).toMatch(/^[A-Z2-9]{6}$/);
+    expect(code).not.toBe("VIP999");
     expect(manager.getRoomCount()).toBe(1);
 
-    // Guest joins wrong code -> error
+    // Guest joins unknown non-special code -> error
     manager.handleMessage(guest, JSON.stringify({ type: "join_room", code: "BAD999", name: "บอล" }));
     expect(guest.sent.at(-1)?.type).toBe("error");
 
-    // Guest joins valid room
+    // Guest joins valid random room
     manager.handleMessage(guest, JSON.stringify({ type: "join_room", code, name: "บอล" }));
-    expect(guest.sent.at(-1)?.type).toBe("room_joined");
-    expect(guest.sent.at(-1)?.destinationId).toBe("fuji");
+    expect(guest.sent.at(-1)).toMatchObject({
+      type: "room_joined",
+      destinationId: "fuji",
+      isSpecial: false
+    });
     expect(host.sent.at(-1)?.type).toBe("room_state");
     expect((host.sent.at(-1)?.members as unknown[]).length).toBe(2);
 
@@ -50,7 +128,6 @@ describe("Watch Together room manager", () => {
       destinationId: "paris",
       byName: "มิน"
     });
-    expect(manager.getRoom(code)?.destinationId).toBe("paris");
 
     // Firework broadcast clamps coordinates
     manager.handleMessage(guest, JSON.stringify({
@@ -68,16 +145,17 @@ describe("Watch Together room manager", () => {
       senderName: "บอล"
     });
 
-    // Lantern broadcast
-    manager.handleMessage(host, JSON.stringify({ type: "send_lantern", text: "คิดถึงนะ", tint: "rose" }));
+    // Normal room lanterns are ephemeral (not stored)
+    manager.handleMessage(host, JSON.stringify({ type: "send_lantern", text: "สวัสดี", tint: "gold" }));
     expect(guest.sent.at(-1)).toMatchObject({
       type: "lantern",
-      text: "คิดถึงนะ",
-      tint: "rose",
+      text: "สวัสดี",
+      tint: "gold",
       senderName: "มิน"
     });
+    expect(manager.getRoom(code)?.lanterns).toHaveLength(0);
 
-    // Both leave -> room cleaned up
+    // Both leave -> normal room cleaned up
     manager.handleClose(host);
     expect(manager.getRoom(code)?.members).toHaveLength(1);
     manager.handleClose(guest);

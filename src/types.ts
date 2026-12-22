@@ -35,6 +35,14 @@ export type AmbientSoundKind = "ocean" | "lake" | "harbor" | "river";
 
 export type LanternTint = "gold" | "rose" | "jade";
 
+export interface SavedLantern {
+  id: string;
+  text: string;
+  tint: LanternTint;
+  senderName: string;
+  createdAt: number;
+}
+
 export interface WaterProfile {
   colors: [string, string, string, string];
   waveAmplitude: number;
@@ -142,6 +150,7 @@ export interface RoomState {
   members: RoomMember[];
   transport: "none" | "online" | "local-tabs";
   destinationId: DestinationId;
+  isSpecial?: boolean;
 }
 
 export interface AppSettings {

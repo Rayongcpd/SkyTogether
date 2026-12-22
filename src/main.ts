@@ -24,6 +24,7 @@ import {
   copyText,
   formatLocalTime,
   getHudElements,
+  renderSavedLanterns,
   showToast,
   syncDockActiveStates,
   syncRoomUI,
@@ -171,9 +172,24 @@ if (typeof ResizeObserver !== "undefined") {
 // ============================================================================
 // 3. WATCH TOGETHER ROOM CLIENT
 // ============================================================================
+const NICKNAME_KEY = "skytogether-nickname";
+let hasShownInitialLanternToast = false;
+try {
+  const savedNick = localStorage.getItem(NICKNAME_KEY);
+  if (savedNick) {
+    el.displayNameInput.value = savedNick;
+    el.activeNameInput.value = savedNick;
+  }
+} catch {
+  // Ignore
+}
+
 const roomClient = new RoomClient({
   onStateChange: (state) => {
     syncRoomUI(el, state);
+    if (!state.code) {
+      hasShownInitialLanternToast = false;
+    }
   },
   onFirework: (payload) => {
     fireworks.launch({
@@ -189,8 +205,28 @@ const roomClient = new RoomClient({
     showToast(el, `${payload.senderName} เริ่มโชว์พลุชุดใหญ่!`);
   },
   onLantern: (payload) => {
-    lanterns.spawnWish(payload.text, payload.senderName, payload.tint);
-    showToast(el, `${payload.senderName} ปล่อยโคมข้อความขึ้นท้องฟ้า`);
+    const isSpecial = Boolean(roomClient.getState().isSpecial);
+    lanterns.spawnWish(payload.text, payload.senderName, payload.tint, {
+      id: payload.id,
+      persistent: isSpecial
+    });
+    showToast(
+      el,
+      isSpecial
+        ? `${payload.senderName} ปล่อยโคมข้อความฝากไว้บนท้องฟ้า`
+        : `${payload.senderName} ปล่อยโคมข้อความขึ้นท้องฟ้า`
+    );
+  },
+  onLanternsUpdated: (saved, initial, isSpecial) => {
+    lanterns.syncPersistentLanterns(isSpecial ? saved : []);
+    renderSavedLanterns(el, saved, isSpecial, (id) => {
+      roomClient.deleteLantern(id);
+      showToast(el, "ลบโคมข้อความแล้ว");
+    });
+    if (isSpecial && initial && !hasShownInitialLanternToast && saved.length > 0) {
+      hasShownInitialLanternToast = true;
+      showToast(el, `มีโคมข้อความฝากไว้ ${saved.length} ดวงบนท้องฟ้า ✨`);
+    }
   },
   onDestination: (payload) => {
     if (payload.destinationId !== currentDestId) {
@@ -519,24 +555,38 @@ bindLanternTintSelector((tint) => {
   selectedLanternTint = tint;
 });
 
+function getMyName(): string {
+  return el.activeNameInput.value.trim() || el.displayNameInput.value.trim() || "เพื่อน";
+}
+
 function handleSendLantern(): void {
   const text = el.lanternInput.value.trim();
   if (!text) {
     showToast(el, "พิมพ์ข้อความสั้นๆ ก่อนปล่อยโคมนะ");
     return;
   }
-  const sender = roomClient.getState().code ? el.displayNameInput.value.trim() || "เพื่อน" : "";
-  lanterns.spawnWish(text, sender, selectedLanternTint);
-  if (roomClient.getState().code) {
+  const roomState = roomClient.getState();
+  const isSpecial = Boolean(roomState.isSpecial);
+  const sender = roomState.code ? getMyName() : "";
+  lanterns.spawnWish(text, sender, selectedLanternTint, { persistent: isSpecial });
+  if (roomState.code) {
     roomClient.sendLantern(text, selectedLanternTint);
   }
   el.lanternInput.value = "";
   el.lanternPopover.classList.remove("open");
+  if (isSpecial) {
+    showToast(el, "ปล่อยโคมและฝากข้อความไว้ให้เพื่อนเห็นแล้ว ✨");
+  }
 }
 
 el.sendLanternBtn.addEventListener("click", handleSendLantern);
 el.lanternInput.addEventListener("keydown", (e) => {
   if (e.key === "Enter") handleSendLantern();
+});
+
+el.clearLanternsBtn.addEventListener("click", () => {
+  roomClient.clearLanterns();
+  showToast(el, "ล้างโคมข้อความทั้งหมดแล้ว");
 });
 
 // Settings popover
@@ -615,12 +665,42 @@ el.tabJoin.addEventListener("click", () => {
   el.joinCodeInput.focus();
 });
 
+function persistNickname(raw: string): string {
+  const clean = raw.trim() || "เพื่อน";
+  el.displayNameInput.value = clean;
+  el.activeNameInput.value = clean;
+  try {
+    localStorage.setItem(NICKNAME_KEY, clean);
+  } catch {
+    // Ignore
+  }
+  return clean;
+}
+
 el.createRoomConfirmBtn.addEventListener("click", () => {
-  void roomClient.createRoom(el.displayNameInput.value, currentDestId);
+  const name = persistNickname(el.displayNameInput.value);
+  void roomClient.createRoom(name, currentDestId);
 });
 
-el.joinRoomConfirmBtn.addEventListener("click", () => {
-  void roomClient.joinRoom(el.joinCodeInput.value, el.displayNameInput.value, currentDestId);
+function handleJoinRoom(): void {
+  const name = persistNickname(el.displayNameInput.value);
+  void roomClient.joinRoom(el.joinCodeInput.value, name, currentDestId);
+}
+
+el.joinRoomConfirmBtn.addEventListener("click", handleJoinRoom);
+el.joinCodeInput.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") handleJoinRoom();
+});
+
+function handleSaveNickname(): void {
+  const clean = persistNickname(el.activeNameInput.value);
+  roomClient.updateName(clean);
+  showToast(el, `บันทึกชื่อ "${clean}" แล้ว`);
+}
+
+el.saveNameBtn.addEventListener("click", handleSaveNickname);
+el.activeNameInput.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") handleSaveNickname();
 });
 
 el.copyRoomBtn.addEventListener("click", () => {
@@ -702,13 +782,12 @@ window.addEventListener("keydown", (e) => {
 // ============================================================================
 rebuildAll(true);
 
-// Handle ?room=XXXXXX invite URL
+// Auto-join if ?room=XXXXXX is present in URL (works for both normal & special room codes)
 const params = new URLSearchParams(window.location.search);
-const roomParam = params.get("room");
-if (roomParam) {
-  el.joinCodeInput.value = roomParam.toUpperCase().slice(0, 6);
-  el.tabJoin.click();
-  el.roomModal.classList.add("open");
+const roomParam = params.get("room")?.trim().toUpperCase();
+if (roomParam && roomParam.length >= 4) {
+  el.joinCodeInput.value = roomParam;
+  void roomClient.joinRoom(roomParam, getMyName(), currentDestId);
 }
 
 // Welcoming opening golden willow firework

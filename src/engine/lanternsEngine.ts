@@ -1,4 +1,4 @@
-import type { LanternTint, WaterLightSource } from "../types";
+import type { LanternTint, SavedLantern, WaterLightSource } from "../types";
 import { makeSeededRandom, rand } from "./noise";
 
 interface AmbientLantern {
@@ -12,6 +12,8 @@ interface AmbientLantern {
 }
 
 interface WishLantern {
+  id?: string;
+  persistent?: boolean;
   x: number;
   y: number;
   vy: number;
@@ -73,17 +75,75 @@ export class LanternsEngine {
     }
   }
 
-  spawnWish(text: string, senderName = "", tint: LanternTint = "gold"): void {
+  spawnWish(
+    text: string,
+    senderName = "",
+    tint: LanternTint = "gold",
+    options?: { id?: string; persistent?: boolean; startY?: number; xNorm?: number }
+  ): void {
+    const cleanText = text.trim().slice(0, 48);
+    if (!cleanText) return;
+    if (options?.id) {
+      const existing = this.wishes.find((w) => w.id === options.id);
+      if (existing) {
+        existing.text = cleanText;
+        existing.senderName = senderName.trim().slice(0, 18);
+        existing.tint = tint;
+        existing.persistent = options.persistent ?? existing.persistent;
+        return;
+      }
+    }
+    const minX = this.width * 0.16;
+    const maxX = this.width * 0.84;
     this.wishes.push({
-      x: rand(this.width * 0.22, this.width * 0.78),
-      y: this.horizonY - 8,
-      vy: rand(19, 27),
-      driftAmp: rand(14, 26),
+      id: options?.id,
+      persistent: options?.persistent,
+      x: options?.xNorm !== undefined ? minX + options.xNorm * (maxX - minX) : rand(this.width * 0.20, this.width * 0.80),
+      y: options?.startY ?? this.horizonY - 8,
+      vy: options?.persistent ? rand(11, 16) : rand(19, 27),
+      driftAmp: rand(12, 24),
       phase: Math.random() * Math.PI * 2,
-      text: text.trim().slice(0, 48),
+      text: cleanText,
       senderName: senderName.trim().slice(0, 18),
       tint,
       age: 0
+    });
+  }
+
+  /**
+   * Synchronize floating persistent wish lanterns in the sky so the latest saved
+   * messages gently float and loop for friends who arrive later.
+   */
+  syncPersistentLanterns(saved: SavedLantern[]): void {
+    const MAX_SKY_LANTERNS = 10;
+    const visible = saved.slice(-MAX_SKY_LANTERNS);
+    const keepIds = new Set(visible.map((s) => s.id));
+
+    // Remove deleted persistent lanterns (keep ephemeral local-only ones)
+    this.wishes = this.wishes.filter((w) => !w.persistent || (w.id && keepIds.has(w.id)));
+
+    const total = visible.length;
+    visible.forEach((item, idx) => {
+      const existing = this.wishes.find((w) => w.id === item.id);
+      if (existing) {
+        existing.text = item.text;
+        existing.senderName = item.senderName;
+        existing.tint = item.tint;
+        existing.persistent = true;
+        return;
+      }
+      // Stagger vertically & horizontally across the night sky so they never overlap
+      const slotY = total === 1
+        ? this.horizonY * 0.56
+        : this.horizonY * (0.22 + (idx / Math.max(1, total - 1)) * 0.62);
+      const laneOffsets = [0.50, 0.24, 0.76, 0.37, 0.63, 0.14, 0.86, 0.44, 0.58, 0.30];
+      const xNorm = laneOffsets[idx % laneOffsets.length];
+      this.spawnWish(item.text, item.senderName, item.tint, {
+        id: item.id,
+        persistent: true,
+        startY: slotY,
+        xNorm
+      });
     });
   }
 
@@ -100,7 +160,15 @@ export class LanternsEngine {
       const wl = this.wishes[i];
       wl.age += dt;
       wl.y -= wl.vy * dt;
-      if (wl.y < -110) this.wishes.splice(i, 1);
+      if (wl.y < -92) {
+        if (wl.persistent) {
+          // Gently loop persistent lanterns back from the horizon so friends always see them
+          wl.y = this.horizonY + rand(8, 36);
+          wl.x = rand(this.width * 0.16, this.width * 0.84);
+        } else {
+          this.wishes.splice(i, 1);
+        }
+      }
     }
   }
 
