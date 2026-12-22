@@ -939,8 +939,22 @@ input:focus-visible {
   }
 
   .location-badge {
-    padding: 6px 12px;
-    gap: 8px;
+    padding: 6px 11px;
+    gap: 7px;
+    max-width: 54vw;
+  }
+
+  .loc-en {
+    font-size: 9.5px;
+    letter-spacing: 0.11em;
+  }
+
+  .loc-th {
+    font-size: 12px;
+  }
+
+  .hud-actions {
+    gap: 5px;
   }
 
   .loc-subtitle {
@@ -948,7 +962,7 @@ input:focus-visible {
   }
 
   .hud-btn {
-    padding: 7px 10px;
+    padding: 7px 9px;
     font-size: 12px;
   }
 

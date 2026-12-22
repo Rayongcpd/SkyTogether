@@ -280,9 +280,11 @@ export class SkyRenderer {
   }
 
   getMoonPos(dest: DestinationConfig, width: number, height: number, horizonY: number) {
+    const isPortraitMobile = width < 640 && height > width;
+    const moonYNorm = isPortraitMobile ? Math.max(dest.moonY, 0.30) : dest.moonY;
     return {
       x: width * dest.moonX,
-      y: horizonY * dest.moonY,
+      y: horizonY * moonYNorm,
       r: clamp(Math.min(width, height) * 0.036, 17, 31) * dest.moonRadiusScale
     };
   }
