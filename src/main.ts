@@ -55,7 +55,7 @@ let settings: AppSettings = {
   quality: "high",
   ambience: true,
   parallax: true,
-  screenShake: true
+  screenShake: false
 };
 
 // Restore saved user settings safely
