@@ -1,0 +1,296 @@
+import type {
+  AppSettings,
+  DestinationId,
+  FireworkShape,
+  LanternTint,
+  PaletteId,
+  QualityLevel,
+  RoomState
+} from "../types";
+import { DESTINATIONS, getDestination } from "../config/destinations";
+import { PALETTES, SHAPES } from "../config/fireworks";
+
+export interface HudElements {
+  stage: HTMLElement;
+  canvas: HTMLCanvasElement;
+  sceneFade: HTMLElement;
+  statusDot: HTMLElement;
+  locEn: HTMLElement;
+  locClock: HTMLElement;
+  locTh: HTMLElement;
+  locSubtitle: HTMLElement;
+  tapHint: HTMLElement;
+  toastStack: HTMLElement;
+  destRow: HTMLElement;
+  shapeGroup: HTMLElement;
+  colorGroup: HTMLElement;
+  autoShowBtn: HTMLButtonElement;
+  finaleBtn: HTMLButtonElement;
+  reactionBar: HTMLElement;
+  watchTogetherBtn: HTMLButtonElement;
+  watchTogetherLabel: HTMLElement;
+  lanternBtn: HTMLButtonElement;
+  lanternPopover: HTMLElement;
+  closeLanternBtn: HTMLButtonElement;
+  lanternInput: HTMLInputElement;
+  sendLanternBtn: HTMLButtonElement;
+  quickWishChips: HTMLElement;
+  snapshotBtn: HTMLButtonElement;
+  soundBtn: HTMLButtonElement;
+  soundIconOff: SVGElement;
+  soundIconOn: SVGElement;
+  settingsBtn: HTMLButtonElement;
+  settingsPopover: HTMLElement;
+  closeSettingsBtn: HTMLButtonElement;
+  qualityGroup: HTMLElement;
+  toggleAmbience: HTMLButtonElement;
+  toggleParallax: HTMLButtonElement;
+  toggleShake: HTMLButtonElement;
+  cinemaBtn: HTMLButtonElement;
+  cinemaRestoreBtn: HTMLButtonElement;
+  roomModal: HTMLElement;
+  closeModalBtn: HTMLButtonElement;
+  roomSetupView: HTMLElement;
+  roomActiveView: HTMLElement;
+  displayNameInput: HTMLInputElement;
+  tabCreate: HTMLButtonElement;
+  tabJoin: HTMLButtonElement;
+  panelCreate: HTMLElement;
+  panelJoin: HTMLElement;
+  createRoomConfirmBtn: HTMLButtonElement;
+  joinCodeInput: HTMLInputElement;
+  joinRoomConfirmBtn: HTMLButtonElement;
+  transportBadge: HTMLElement;
+  activeRoomCode: HTMLElement;
+  memberCountLabel: HTMLElement;
+  memberList: HTMLElement;
+  copyRoomBtn: HTMLButtonElement;
+  copyLinkBtn: HTMLButtonElement;
+  leaveRoomBtn: HTMLButtonElement;
+}
+
+export function getHudElements(): HudElements {
+  const byId = <T extends HTMLElement | SVGElement>(id: string): T => {
+    const el = document.getElementById(id);
+    if (!el) throw new Error(`Missing required element #${id}`);
+    return el as T;
+  };
+  return {
+    stage: byId("stage"),
+    canvas: byId("sceneCanvas"),
+    sceneFade: byId("sceneFade"),
+    statusDot: byId("statusDot"),
+    locEn: byId("locEn"),
+    locClock: byId("locClock"),
+    locTh: byId("locTh"),
+    locSubtitle: byId("locSubtitle"),
+    tapHint: byId("tapHint"),
+    toastStack: byId("toastStack"),
+    destRow: byId("destRow"),
+    shapeGroup: byId("shapeGroup"),
+    colorGroup: byId("colorGroup"),
+    autoShowBtn: byId("autoShowBtn"),
+    finaleBtn: byId("finaleBtn"),
+    reactionBar: byId("reactionBar"),
+    watchTogetherBtn: byId("watchTogetherBtn"),
+    watchTogetherLabel: byId("watchTogetherLabel"),
+    lanternBtn: byId("lanternBtn"),
+    lanternPopover: byId("lanternPopover"),
+    closeLanternBtn: byId("closeLanternBtn"),
+    lanternInput: byId("lanternInput"),
+    sendLanternBtn: byId("sendLanternBtn"),
+    quickWishChips: byId("quickWishChips"),
+    snapshotBtn: byId("snapshotBtn"),
+    soundBtn: byId("soundBtn"),
+    soundIconOff: byId("soundIconOff"),
+    soundIconOn: byId("soundIconOn"),
+    settingsBtn: byId("settingsBtn"),
+    settingsPopover: byId("settingsPopover"),
+    closeSettingsBtn: byId("closeSettingsBtn"),
+    qualityGroup: byId("qualityGroup"),
+    toggleAmbience: byId("toggleAmbience"),
+    toggleParallax: byId("toggleParallax"),
+    toggleShake: byId("toggleShake"),
+    cinemaBtn: byId("cinemaBtn"),
+    cinemaRestoreBtn: byId("cinemaRestoreBtn"),
+    roomModal: byId("roomModal"),
+    closeModalBtn: byId("closeModalBtn"),
+    roomSetupView: byId("roomSetupView"),
+    roomActiveView: byId("roomActiveView"),
+    displayNameInput: byId("displayNameInput"),
+    tabCreate: byId("tabCreate"),
+    tabJoin: byId("tabJoin"),
+    panelCreate: byId("panelCreate"),
+    panelJoin: byId("panelJoin"),
+    createRoomConfirmBtn: byId("createRoomConfirmBtn"),
+    joinCodeInput: byId("joinCodeInput"),
+    joinRoomConfirmBtn: byId("joinRoomConfirmBtn"),
+    transportBadge: byId("transportBadge"),
+    activeRoomCode: byId("activeRoomCode"),
+    memberCountLabel: byId("memberCountLabel"),
+    memberList: byId("memberList"),
+    copyRoomBtn: byId("copyRoomBtn"),
+    copyLinkBtn: byId("copyLinkBtn"),
+    leaveRoomBtn: byId("leaveRoomBtn")
+  };
+}
+
+export function showToast(el: HudElements, message: string): void {
+  const item = document.createElement("div");
+  item.className = "toast-item";
+  item.textContent = message;
+  el.toastStack.appendChild(item);
+  window.setTimeout(() => {
+    item.style.transition = "opacity 0.32s ease, transform 0.32s ease";
+    item.style.opacity = "0";
+    item.style.transform = "translateY(-6px)";
+    window.setTimeout(() => item.remove(), 350);
+  }, 2800);
+}
+
+export function formatLocalTime(timezone: string): string {
+  try {
+    return new Intl.DateTimeFormat("th-TH", {
+      timeZone: timezone,
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false
+    }).format(new Date());
+  } catch {
+    return "--:--";
+  }
+}
+
+export function updateLocationHeader(el: HudElements, destId: DestinationId): void {
+  const dest = getDestination(destId);
+  el.locEn.textContent = dest.en;
+  el.locTh.textContent = dest.th;
+  el.locSubtitle.textContent = `• ${dest.subtitleTh}`;
+  el.locClock.textContent = formatLocalTime(dest.timezone);
+}
+
+export function buildDockControls(
+  el: HudElements,
+  onSelectDest: (id: DestinationId) => void,
+  onSelectShape: (id: FireworkShape) => void,
+  onSelectPalette: (id: PaletteId) => void
+): void {
+  DESTINATIONS.forEach((d) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "dest-pill";
+    btn.dataset.id = d.id;
+    btn.textContent = d.shortTh;
+    btn.addEventListener("click", () => onSelectDest(d.id));
+    el.destRow.appendChild(btn);
+  });
+
+  SHAPES.forEach((s) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "shape-pill";
+    btn.dataset.id = s.id;
+    btn.textContent = s.label;
+    btn.addEventListener("click", () => onSelectShape(s.id));
+    el.shapeGroup.appendChild(btn);
+  });
+
+  PALETTES.forEach((p) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "color-dot";
+    btn.dataset.id = p.id;
+    btn.title = p.label;
+    btn.style.background = p.swatch;
+    btn.addEventListener("click", () => onSelectPalette(p.id));
+    el.colorGroup.appendChild(btn);
+  });
+}
+
+export function syncDockActiveStates(
+  el: HudElements,
+  destId: DestinationId,
+  shape: FireworkShape,
+  palette: PaletteId
+): void {
+  el.destRow.querySelectorAll<HTMLButtonElement>(".dest-pill").forEach((b) => {
+    b.classList.toggle("active", b.dataset.id === destId);
+  });
+  el.shapeGroup.querySelectorAll<HTMLButtonElement>(".shape-pill").forEach((b) => {
+    b.classList.toggle("active", b.dataset.id === shape);
+  });
+  el.colorGroup.querySelectorAll<HTMLButtonElement>(".color-dot").forEach((b) => {
+    b.classList.toggle("active", b.dataset.id === palette);
+  });
+}
+
+export function syncSettingsUI(el: HudElements, settings: AppSettings): void {
+  el.qualityGroup.querySelectorAll<HTMLButtonElement>(".seg-btn").forEach((b) => {
+    b.classList.toggle("active", (b.dataset.quality as QualityLevel) === settings.quality);
+  });
+  el.toggleAmbience.classList.toggle("active", settings.ambience);
+  el.toggleParallax.classList.toggle("active", settings.parallax);
+  el.toggleShake.classList.toggle("active", settings.screenShake);
+}
+
+export function syncRoomUI(el: HudElements, room: RoomState): void {
+  const inRoom = Boolean(room.code);
+  el.watchTogetherBtn.classList.toggle("live-room", inRoom);
+  el.statusDot.classList.toggle("live", inRoom);
+  el.reactionBar.classList.toggle("visible", inRoom);
+
+  if (inRoom && room.code) {
+    el.watchTogetherLabel.textContent = `ห้อง ${room.code} • ${room.members.length} คน`;
+    el.roomSetupView.style.display = "none";
+    el.roomActiveView.style.display = "flex";
+    el.activeRoomCode.textContent = room.code;
+    el.memberCountLabel.textContent = `กำลังชมอยู่ด้วยกัน (${room.members.length} คน)`;
+    el.transportBadge.textContent =
+      room.transport === "online"
+        ? "● เชื่อมต่อสดออนไลน์ (WebSocket)"
+        : "● โหมดซิงก์หลายแท็บในเครื่อง";
+
+    el.memberList.innerHTML = "";
+    room.members.forEach((m) => {
+      const chip = document.createElement("span");
+      chip.className = "member-chip";
+      chip.textContent = m.name;
+      el.memberList.appendChild(chip);
+    });
+  } else {
+    el.watchTogetherLabel.textContent = "ดูพร้อมเพื่อน";
+    el.roomSetupView.style.display = "flex";
+    el.roomActiveView.style.display = "none";
+  }
+}
+
+export function copyText(text: string): void {
+  if (navigator.clipboard && window.isSecureContext) {
+    navigator.clipboard.writeText(text).catch(() => {});
+    return;
+  }
+  const ta = document.createElement("textarea");
+  ta.value = text;
+  ta.style.position = "fixed";
+  ta.style.opacity = "0";
+  document.body.appendChild(ta);
+  ta.select();
+  try {
+    document.execCommand("copy");
+  } catch {
+    // Ignore
+  }
+  document.body.removeChild(ta);
+}
+
+export function bindLanternTintSelector(onSelect: (tint: LanternTint) => void): void {
+  const dots = document.querySelectorAll<HTMLButtonElement>(".tint-dot");
+  dots.forEach((dot) => {
+    dot.addEventListener("click", () => {
+      dots.forEach((d) => d.classList.remove("active"));
+      dot.classList.add("active");
+      const tint = (dot.dataset.tint as LanternTint) || "gold";
+      onSelect(tint);
+    });
+  });
+}

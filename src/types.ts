@@ -1,0 +1,152 @@
+export type DestinationId =
+  | "rayong"
+  | "fuji"
+  | "paris"
+  | "sydney"
+  | "newyork"
+  | "london"
+  | "dubai";
+
+export type FireworkShape =
+  | "random"
+  | "chrysanthemum"
+  | "willow"
+  | "peony"
+  | "double"
+  | "ring"
+  | "heart"
+  | "palm"
+  | "crossette"
+  | "kamuro";
+
+export type PaletteId =
+  | "mix"
+  | "gold"
+  | "rose"
+  | "emerald"
+  | "sapphire"
+  | "amethyst"
+  | "crimson"
+  | "silver";
+
+export type QualityLevel = "low" | "medium" | "high";
+
+export type AmbientSoundKind = "ocean" | "lake" | "harbor" | "river";
+
+export type LanternTint = "gold" | "rose" | "jade";
+
+export interface WaterProfile {
+  colors: [string, string, string, string];
+  waveAmplitude: number;
+  waveFrequency: number;
+  reflectionClarity: number; // 0..1 (higher = calmer mirror reflection)
+  shimmerRgb: string;
+  ambientSound: AmbientSoundKind;
+}
+
+export interface DestinationConfig {
+  id: DestinationId;
+  en: string;
+  th: string;
+  shortTh: string;
+  subtitleTh: string;
+  countryCode: string;
+  timezone: string;
+  sky: [string, string, string, string];
+  lightPollutionRgb: string;
+  lightPollutionAlpha: number;
+  milkyWayVisibility: number; // 0..1
+  starVisibility: number; // 0..1
+  moonX: number;
+  moonY: number;
+  moonRadiusScale: number;
+  moonTint: string;
+  moonPhase: number; // -1..1 (1 = full moon, 0.72 = waxing gibbous)
+  hasAirplanes: boolean;
+  water: WaterProfile;
+}
+
+export interface ShapeConfig {
+  id: FireworkShape;
+  label: string;
+}
+
+export interface PaletteConfig {
+  id: PaletteId;
+  label: string;
+  swatch: string;
+  core?: string;
+  rgb?: string;
+  secondaryRgb?: string;
+}
+
+export interface SolidPaletteConfig {
+  id: Exclude<PaletteId, "mix">;
+  label: string;
+  swatch: string;
+  core: string;
+  rgb: string;
+  secondaryRgb: string;
+}
+
+export interface DynamicLight {
+  x: number;
+  y: number;
+  rgb: string;
+  intensity: number;
+  radius: number;
+}
+
+export interface WaterLightSource {
+  x: number;
+  rgb: string;
+  intensity: number;
+  spread: number;
+  reach: number;
+  startDepth?: number;
+}
+
+export interface SceneContext {
+  ctx: CanvasRenderingContext2D;
+  width: number;
+  height: number;
+  horizonY: number;
+  timeSec: number;
+  dpr: number;
+  quality: QualityLevel;
+  parallaxX: number;
+  parallaxY: number;
+  skyFlash: number;
+  skyFlashRgb: string;
+  skyFlashX: number;
+  skyFlashY: number;
+  lights: DynamicLight[];
+}
+
+export interface SceneModule {
+  id: DestinationId;
+  init(width: number, height: number, horizonY: number, dpr: number, quality: QualityLevel): void;
+  drawHorizon(sc: SceneContext): void;
+  drawForeground?(sc: SceneContext): void;
+  getWaterLights(sc: SceneContext): WaterLightSource[];
+}
+
+export interface RoomMember {
+  id: string;
+  name: string;
+}
+
+export interface RoomState {
+  code: string | null;
+  memberId: string | null;
+  members: RoomMember[];
+  transport: "none" | "online" | "local-tabs";
+  destinationId: DestinationId;
+}
+
+export interface AppSettings {
+  quality: QualityLevel;
+  ambience: boolean;
+  parallax: boolean;
+  screenShake: boolean;
+}

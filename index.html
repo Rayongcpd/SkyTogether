@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>SkyTogether • ชมพลุรอบโลกกับเพื่อนแบบเรียลไทม์</title>
+  <meta name="description" content="ชมพลุสมจริงเหนือ 7 แลนด์มาร์กดังทั่วโลก พร้อมปล่อยโคมข้อความและดูพร้อมเพื่อนแบบเรียลไทม์" />
+  <meta name="theme-color" content="#02050d" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23050d1e'/%3E%3Cg stroke='%23ffc864' stroke-width='3' stroke-linecap='round'%3E%3Cline x1='32' y1='10' x2='32' y2='22'/%3E%3Cline x1='32' y1='42' x2='32' y2='54'/%3E%3Cline x1='10' y1='32' x2='22' y2='32'/%3E%3Cline x1='42' y1='32' x2='54' y2='32'/%3E%3Cline x1='17' y1='17' x2='25' y2='25'/%3E%3Cline x1='39' y1='39' x2='47' y2='47'/%3E%3Cline x1='47' y1='17' x2='39' y2='25'/%3E%3Cline x1='25' y1='39' x2='17' y2='47'/%3E%3C/g%3E%3Ccircle cx='32' cy='32' r='4' fill='%23fff8d6'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Noto+Sans+Thai:wght@300;400;500;600&family=Sarabun:wght@300;400;500;600&display=swap" rel="stylesheet" />
+</head>
+<body>
+  <main class="stage" id="stage" aria-label="SkyTogether ชมพลุรอบโลกกับเพื่อน">
+    <canvas id="sceneCanvas"></canvas>
+    <div class="vignette"></div>
+    <div class="scene-fade" id="sceneFade"></div>
+
+    <!-- Top HUD -->
+    <header class="top-hud">
+      <div class="location-badge glass">
+        <span class="pulse-dot" id="statusDot"></span>
+        <div class="location-texts">
+          <div class="loc-top-line">
+            <span class="loc-en" id="locEn">RAYONG • THAILAND</span>
+            <span class="loc-clock" id="locClock">--:--</span>
+          </div>
+          <div class="loc-sub-line">
+            <span class="loc-th" id="locTh">ระยอง, ประเทศไทย</span>
+            <span class="loc-subtitle" id="locSubtitle">• พระเจดีย์กลางน้ำ</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="hud-actions">
+        <button type="button" class="hud-btn" id="watchTogetherBtn" title="สร้างหรือเข้าห้องดูพลุพร้อมเพื่อน">
+          <svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          <span id="watchTogetherLabel">ดูพร้อมเพื่อน</span>
+        </button>
+
+        <button type="button" class="hud-btn" id="lanternBtn" title="ปล่อยโคมข้อความขึ้นท้องฟ้า (L)">
+          <svg viewBox="0 0 24 24"><path d="M12 2c3.5 0 6 3 6 7 0 3.5-2 6-3 7H9c-1-1-3-3.5-3-7 0-4 2.5-7 6-7z"/><path d="M9 16v2a3 3 0 0 0 6 0v-2"/><path d="M12 10v2"/></svg>
+          <span class="btn-label-sm-hide">โคมข้อความ</span>
+        </button>
+
+        <button type="button" class="hud-btn icon-only" id="snapshotBtn" title="ถ่ายภาพหน้าจอเป็น PNG (S)" aria-label="ถ่ายภาพหน้าจอ">
+          <svg viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+        </button>
+
+        <button type="button" class="hud-btn icon-only" id="soundBtn" title="เปิด/ปิดเสียงพลุและบรรยากาศ (M)" aria-label="เปิดหรือปิดเสียง">
+          <svg id="soundIconOff" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>
+          <svg id="soundIconOn" style="display:none;" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+        </button>
+
+        <button type="button" class="hud-btn icon-only" id="settingsBtn" title="ตั้งค่าภาพและเสียง" aria-label="ตั้งค่าภาพและเสียง">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        </button>
+
+        <button type="button" class="hud-btn icon-only" id="cinemaBtn" title="ซ่อนแถบควบคุม (H)" aria-label="ซ่อนแถบควบคุม">
+          <svg viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Cinema Mode Restore -->
+    <button type="button" class="hud-btn cinema-restore" id="cinemaRestoreBtn" title="แสดงแถบควบคุม (H)">
+      <svg viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+      <span>แสดงเมนู</span>
+    </button>
+
+    <!-- Wish Lantern Popover -->
+    <div class="popover" id="lanternPopover">
+      <div class="popover-title">
+        <span>ปล่อยโคมข้อความขึ้นท้องฟ้า</span>
+        <button type="button" class="btn-ghost" id="closeLanternBtn" style="padding:2px 8px;font-size:11px;">ปิด</button>
+      </div>
+      <div class="quick-chips" id="quickWishChips">
+        <button type="button" class="chip-btn" data-wish="ขอให้มีความสุขทุกวัน">มีความสุขทุกวัน</button>
+        <button type="button" class="chip-btn" data-wish="คิดถึงนะ ไว้ไปดูของจริงด้วยกัน">ไว้ไปดูด้วยกัน</button>
+        <button type="button" class="chip-btn" data-wish="ขอให้ปีนี้ใจดีกับเรานะ">ปีนี้ใจดีกับเรา</button>
+      </div>
+      <div class="tint-row">
+        <span class="tint-label">สีโคม:</span>
+        <button type="button" class="tint-dot active" data-tint="gold" style="background:linear-gradient(135deg,#ffc864,#ff9438);" title="ทองอุ่น"></button>
+        <button type="button" class="tint-dot" data-tint="rose" style="background:linear-gradient(135deg,#ff94b2,#e65a82);" title="โรสโกลด์"></button>
+        <button type="button" class="tint-dot" data-tint="jade" style="background:linear-gradient(135deg,#5cf5be,#28b88a);" title="หยกมรกต"></button>
+      </div>
+      <input type="text" id="lanternInput" class="glass-input" maxlength="48" placeholder="พิมพ์ข้อความสั้นๆ ที่อยากฝากฟ้า..." />
+      <button type="button" class="btn-gold" id="sendLanternBtn">ปล่อยโคมลอย</button>
+    </div>
+
+    <!-- Settings Popover -->
+    <div class="popover" id="settingsPopover">
+      <div class="popover-title">
+        <span>ตั้งค่าภาพและเสียง</span>
+        <button type="button" class="btn-ghost" id="closeSettingsBtn" style="padding:2px 8px;font-size:11px;">ปิด</button>
+      </div>
+      <div class="setting-row">
+        <span>คุณภาพกราฟิก</span>
+        <div class="seg-group" id="qualityGroup">
+          <button type="button" class="seg-btn active" data-quality="high">สูง</button>
+          <button type="button" class="seg-btn" data-quality="medium">กลาง</button>
+          <button type="button" class="seg-btn" data-quality="low">ประหยัด</button>
+        </div>
+      </div>
+      <div class="setting-row">
+        <span>เสียงคลื่น &amp; บรรยากาศ</span>
+        <button type="button" class="toggle-btn active" id="toggleAmbience" aria-label="เปิดปิดเสียงบรรยากาศ"></button>
+      </div>
+      <div class="setting-row">
+        <span>มิติมุมมองตามเมาส์</span>
+        <button type="button" class="toggle-btn active" id="toggleParallax" aria-label="เปิดปิดมุมมองตามเมาส์"></button>
+      </div>
+      <div class="setting-row">
+        <span>แรงสั่นเมื่อพลุลูกใหญ่แตก</span>
+        <button type="button" class="toggle-btn active" id="toggleShake" aria-label="เปิดปิดแรงสั่น"></button>
+      </div>
+      <div class="shortcuts-grid">
+        <span class="kbd">1 - 7</span><span>สลับแลนด์มาร์ก 7 ประเทศ</span>
+        <span class="kbd">Space</span><span>จุดพลุสุ่ม</span>
+        <span class="kbd">G</span><span>จุดชุดใหญ่ (Grand Finale)</span>
+        <span class="kbd">A</span><span>เปิด/ปิดโชว์อัตโนมัติ</span>
+        <span class="kbd">M</span><span>เปิด/ปิดเสียง</span>
+        <span class="kbd">L</span><span>ปล่อยโคมข้อความ</span>
+        <span class="kbd">S</span><span>ถ่ายภาพหน้าจอ PNG</span>
+        <span class="kbd">H</span><span>ซ่อน/แสดงเมนู</span>
+      </div>
+    </div>
+
+    <!-- Toasts -->
+    <div class="toast-stack" id="toastStack"></div>
+
+    <!-- Subtle Tap Hint -->
+    <div class="tap-hint" id="tapHint">คลิกหรือลากบนท้องฟ้าเพื่อจุดพลุเป็นชุด</div>
+
+    <!-- Bottom Dock -->
+    <section class="bottom-dock glass" aria-label="แถบควบคุมวิวและพลุ">
+      <div class="dock-row">
+        <div class="control-group" id="destRow"></div>
+        <div class="reaction-bar" id="reactionBar">
+          <button type="button" class="react-btn" data-emoji="❤️" title="ส่งหัวใจ">❤️</button>
+          <button type="button" class="react-btn" data-emoji="✨" title="ส่งประกาย">✨</button>
+          <button type="button" class="react-btn" data-emoji="👏" title="ปรบมือ">👏</button>
+          <button type="button" class="react-btn" data-emoji="🎆" title="ว้าว!">🎆</button>
+        </div>
+      </div>
+
+      <div class="dock-divider"></div>
+
+      <div class="controls-row">
+        <div class="control-group" id="shapeGroup"></div>
+        <div class="control-group" id="colorGroup"></div>
+        <div class="control-group">
+          <button type="button" class="action-pill" id="autoShowBtn">โชว์อัตโนมัติ</button>
+          <button type="button" class="action-pill" id="finaleBtn">จุดชุดใหญ่</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Watch Together Modal -->
+    <div class="modal-backdrop" id="roomModal">
+      <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="roomModalTitle">
+        <div class="modal-header">
+          <h2 class="modal-title" id="roomModalTitle">ดูพลุพร้อมเพื่อน (Watch Together)</h2>
+          <button type="button" class="btn-ghost" id="closeModalBtn" style="padding:4px 10px;">ปิด</button>
+        </div>
+
+        <div id="roomSetupView" style="display:flex;flex-direction:column;gap:12px;">
+          <p class="modal-sub">สร้างห้องแล้วส่งรหัสหรือลิงก์ให้เพื่อน เพื่อจุดพลุ เปลี่ยนเมืองรอบโลก ส่งรีแอ็กชัน และปล่อยโคมข้อความบนท้องฟ้าเดียวกันแบบเรียลไทม์</p>
+
+          <div class="field-group">
+            <label class="field-label" for="displayNameInput">ชื่อเล่นของคุณ</label>
+            <input type="text" id="displayNameInput" class="glass-input" maxlength="16" placeholder="เช่น มิน, บอล, ฟ้า..." />
+          </div>
+
+          <div class="modal-tabs">
+            <button type="button" class="tab-btn active" id="tabCreate">สร้างห้องใหม่</button>
+            <button type="button" class="tab-btn" id="tabJoin">เข้าห้องเพื่อน</button>
+          </div>
+
+          <div id="panelCreate" style="display:flex;flex-direction:column;gap:10px;">
+            <button type="button" class="btn-gold" id="createRoomConfirmBtn">สร้างห้องชมพลุเลย</button>
+          </div>
+
+          <div id="panelJoin" style="display:none;flex-direction:column;gap:10px;">
+            <input type="text" id="joinCodeInput" class="glass-input" maxlength="6" placeholder="กรอกรหัสห้อง 6 ตัว เช่น SKY889" style="text-transform:uppercase;letter-spacing:0.16em;font-family:var(--mono-font);" />
+            <button type="button" class="btn-gold" id="joinRoomConfirmBtn">เข้าห้องกับเพื่อน</button>
+          </div>
+        </div>
+
+        <div id="roomActiveView" style="display:none;flex-direction:column;gap:12px;">
+          <span class="transport-badge" id="transportBadge">● เชื่อมต่อสดออนไลน์</span>
+          <p class="modal-sub">ส่งรหัสหรือลิงก์ด้านล่างให้เพื่อนเข้ามาชมพลุด้วยกันได้เลย</p>
+
+          <div class="room-code-box">
+            <span class="room-code-text" id="activeRoomCode">------</span>
+            <button type="button" class="btn-gold" id="copyRoomBtn" style="padding:6px 12px;font-size:12px;">คัดลอกรหัส</button>
+          </div>
+
+          <div class="field-group">
+            <span class="field-label" id="memberCountLabel">กำลังชมอยู่ด้วยกัน</span>
+            <div class="member-list" id="memberList"></div>
+          </div>
+
+          <div class="row-actions">
+            <button type="button" class="btn-gold" id="copyLinkBtn">คัดลอกลิงก์ชวนเพื่อน</button>
+            <button type="button" class="btn-ghost" id="leaveRoomBtn">ออกจากห้อง</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

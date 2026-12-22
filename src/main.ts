@@ -1,0 +1,692 @@
+import "./styles/main.css";
+import type {
+  AppSettings,
+  DestinationId,
+  FireworkShape,
+  LanternTint,
+  PaletteId,
+  QualityLevel,
+  SceneContext
+} from "./types";
+import { DESTINATIONS, getDestination } from "./config/destinations";
+import { SOLID_PALETTES } from "./config/fireworks";
+import { clamp, pick, rand } from "./engine/noise";
+import { AudioEngine } from "./engine/audioEngine";
+import { SkyRenderer } from "./engine/skyRenderer";
+import { FireworksEngine } from "./engine/fireworksEngine";
+import { LanternsEngine } from "./engine/lanternsEngine";
+import { WaterRenderer } from "./engine/waterRenderer";
+import { createSceneRegistry } from "./scenes";
+import { RoomClient } from "./services/roomClient";
+import {
+  bindLanternTintSelector,
+  buildDockControls,
+  copyText,
+  formatLocalTime,
+  getHudElements,
+  showToast,
+  syncDockActiveStates,
+  syncRoomUI,
+  syncSettingsUI,
+  updateLocationHeader
+} from "./ui/hud";
+
+// ============================================================================
+// 1. BOOTSTRAP ENGINES & STATE
+// ============================================================================
+const el = getHudElements();
+const ctx = el.canvas.getContext("2d");
+if (!ctx) throw new Error("Canvas 2D context unavailable");
+const canvasCtx = ctx;
+
+const audio = new AudioEngine();
+const sky = new SkyRenderer();
+const water = new WaterRenderer();
+const lanterns = new LanternsEngine();
+const scenes = createSceneRegistry();
+const fireworks = new FireworksEngine({
+  onLaunch: (xNorm) => audio.playLaunch(xNorm),
+  onBurst: (xNorm, intensity) => audio.playBurst(xNorm, intensity),
+  onCrackle: (xNorm) => audio.playCrackle(xNorm)
+});
+
+let settings: AppSettings = {
+  quality: "high",
+  ambience: true,
+  parallax: true,
+  screenShake: true
+};
+
+// Restore saved user settings safely
+try {
+  const saved = localStorage.getItem("skytogether-settings");
+  if (saved) {
+    const parsed = JSON.parse(saved) as Partial<AppSettings>;
+    if (parsed.quality === "low" || parsed.quality === "medium" || parsed.quality === "high") {
+      settings.quality = parsed.quality;
+    }
+    if (typeof parsed.ambience === "boolean") settings.ambience = parsed.ambience;
+    if (typeof parsed.parallax === "boolean") settings.parallax = parsed.parallax;
+    if (typeof parsed.screenShake === "boolean") settings.screenShake = parsed.screenShake;
+  }
+} catch {
+  // Ignore storage restrictions
+}
+
+function saveSettings(): void {
+  try {
+    localStorage.setItem("skytogether-settings", JSON.stringify(settings));
+  } catch {
+    // Ignore
+  }
+}
+
+let width = 1280;
+let height = 720;
+let dpr = 1;
+let horizonY = 490;
+let timeSec = 0;
+let lastFrameMs = performance.now();
+
+let currentDestId: DestinationId = "rayong";
+let selectedShape: FireworkShape = "random";
+let selectedPalette: PaletteId = "mix";
+let selectedLanternTint: LanternTint = "gold";
+let autoShowActive = false;
+let nextAutoAt = 0;
+let soundEnabled = false;
+let hasInteracted = false;
+
+// Smooth pointer parallax
+let targetParallaxX = 0;
+let targetParallaxY = 0;
+let parallaxX = 0;
+let parallaxY = 0;
+
+// Drag-salvo throttling
+let isPointerDown = false;
+let lastDragLaunchMs = 0;
+
+// ============================================================================
+// 2. RESIZE & SCENE INITIALIZATION
+// ============================================================================
+function rebuildAll(): void {
+  const rect = el.stage.getBoundingClientRect();
+  width = Math.max(320, Math.floor(rect.width));
+  height = Math.max(260, Math.floor(rect.height));
+  const maxDpr = settings.quality === "high" ? 2 : settings.quality === "medium" ? 1.5 : 1;
+  dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
+
+  el.canvas.width = Math.floor(width * dpr);
+  el.canvas.height = Math.floor(height * dpr);
+  el.canvas.style.width = `${width}px`;
+  el.canvas.style.height = `${height}px`;
+  canvasCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  horizonY = Math.round(height * (width < 640 ? 0.67 : 0.69));
+
+  sky.init(width, height, horizonY, settings.quality);
+  water.init(width, horizonY, settings.quality);
+  lanterns.init(width, horizonY);
+  fireworks.configure(width, height, horizonY, settings.quality);
+
+  // Initialize currently active scene immediately; others on switch
+  scenes[currentDestId].init(width, height, horizonY, dpr, settings.quality);
+}
+
+window.addEventListener("resize", rebuildAll);
+
+// ============================================================================
+// 3. WATCH TOGETHER ROOM CLIENT
+// ============================================================================
+const roomClient = new RoomClient({
+  onStateChange: (state) => {
+    syncRoomUI(el, state);
+  },
+  onFirework: (payload) => {
+    fireworks.launch({
+      x: payload.xNorm * width,
+      y: payload.yNorm * horizonY,
+      type: payload.shape as FireworkShape,
+      paletteId: payload.paletteId,
+      senderName: payload.senderName
+    });
+  },
+  onFinale: (payload) => {
+    fireworks.launchGrandFinale(payload.paletteId);
+    showToast(el, `${payload.senderName} เริ่มโชว์พลุชุดใหญ่!`);
+  },
+  onLantern: (payload) => {
+    lanterns.spawnWish(payload.text, payload.senderName, payload.tint);
+    showToast(el, `${payload.senderName} ปล่อยโคมข้อความขึ้นท้องฟ้า`);
+  },
+  onDestination: (payload) => {
+    if (payload.destinationId !== currentDestId) {
+      switchDestination(payload.destinationId, false);
+      const dest = getDestination(payload.destinationId);
+      showToast(el, `${payload.byName} เปลี่ยนวิวเป็น ${dest.th}`);
+    }
+  },
+  onReaction: (payload) => {
+    fireworks.spawnReaction(payload.emoji, payload.senderName, payload.xNorm);
+  },
+  onToast: (msg) => showToast(el, msg)
+});
+
+// ============================================================================
+// 4. DESTINATION SWITCHING & ACTIONS
+// ============================================================================
+function switchDestination(destId: DestinationId, broadcast = true): void {
+  if (destId === currentDestId) return;
+  const dest = getDestination(destId);
+
+  el.sceneFade.classList.add("active");
+  window.setTimeout(() => {
+    currentDestId = destId;
+    scenes[currentDestId].init(width, height, horizonY, dpr, settings.quality);
+    audio.setAmbientKind(dest.water.ambientSound);
+    updateLocationHeader(el, currentDestId);
+    syncDockActiveStates(el, currentDestId, selectedShape, selectedPalette);
+    el.sceneFade.classList.remove("active");
+  }, 200);
+
+  if (broadcast && roomClient.getState().code) {
+    roomClient.sendDestination(destId);
+  }
+}
+
+function launchAt(x: number, y: number): void {
+  if (!hasInteracted) {
+    hasInteracted = true;
+    el.tapHint.classList.add("hidden");
+  }
+  const shapeToUse: FireworkShape =
+    selectedShape === "random"
+      ? pick(["chrysanthemum", "willow", "peony", "double", "palm", "crossette", "kamuro", "ring", "heart"])
+      : selectedShape;
+  const paletteToUse = selectedPalette === "mix" ? pick(SOLID_PALETTES).id : selectedPalette;
+
+  const launched = fireworks.launch({ x, y, type: shapeToUse, paletteId: paletteToUse });
+  if (roomClient.getState().code) {
+    roomClient.sendFirework(launched.xNorm, launched.yNorm, launched.shape, launched.paletteId);
+  }
+}
+
+function triggerGrandFinale(): void {
+  fireworks.launchGrandFinale(selectedPalette);
+  if (roomClient.getState().code) {
+    roomClient.sendFinale(selectedPalette);
+  }
+}
+
+function toggleAutoShow(): void {
+  autoShowActive = !autoShowActive;
+  el.autoShowBtn.classList.toggle("active", autoShowActive);
+  if (autoShowActive) {
+    nextAutoAt = timeSec;
+    showToast(el, "เปิดโชว์พลุอัตโนมัติแล้ว");
+  } else {
+    showToast(el, "ปิดโชว์พลุอัตโนมัติแล้ว");
+  }
+}
+
+function toggleSound(): void {
+  soundEnabled = !soundEnabled;
+  el.soundBtn.classList.toggle("active", soundEnabled);
+  el.soundIconOff.style.display = soundEnabled ? "none" : "block";
+  el.soundIconOn.style.display = soundEnabled ? "block" : "none";
+  audio.setEnabled(soundEnabled);
+  showToast(el, soundEnabled ? "เปิดเสียงพลุและบรรยากาศแล้ว" : "ปิดเสียงแล้ว");
+}
+
+function captureSnapshot(): void {
+  const dest = getDestination(currentDestId);
+  const out = document.createElement("canvas");
+  out.width = el.canvas.width;
+  out.height = el.canvas.height;
+  const octx = out.getContext("2d");
+  if (!octx) return;
+
+  octx.drawImage(el.canvas, 0, 0);
+
+  // Subtle photographic watermark stamp in bottom-left
+  octx.save();
+  octx.scale(dpr, dpr);
+  const pad = 22;
+  const label = `${dest.en} • ${formatLocalTime(dest.timezone)}`;
+  octx.font = '500 13px "JetBrains Mono", monospace';
+  octx.fillStyle = "rgba(255, 238, 200, 0.85)";
+  octx.shadowColor = "rgba(0, 0, 0, 0.78)";
+  octx.shadowBlur = 10;
+  octx.fillText(label, pad, height - pad - 18);
+  octx.font = '400 12px "Sarabun", "Noto Sans Thai", sans-serif';
+  octx.fillStyle = "rgba(232, 240, 255, 0.72)";
+  octx.fillText(`SkyTogether • ${dest.th}`, pad, height - pad);
+  octx.restore();
+
+  const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
+  const link = document.createElement("a");
+  link.download = `skytogether-${dest.id}-${stamp}.png`;
+  link.href = out.toDataURL("image/png");
+  link.click();
+  showToast(el, "บันทึกภาพหน้าจอแล้ว");
+}
+
+// ============================================================================
+// 5. MAIN ANIMATION LOOP
+// ============================================================================
+function renderFrame(nowMs: number): void {
+  const dt = Math.min((nowMs - lastFrameMs) / 1000, 0.05);
+  lastFrameMs = nowMs;
+
+  if (!document.hidden) {
+    timeSec += dt;
+
+    // Smooth parallax interpolation
+    const pGoalX = settings.parallax ? targetParallaxX : 0;
+    const pGoalY = settings.parallax ? targetParallaxY : 0;
+    parallaxX += (pGoalX - parallaxX) * Math.min(1, dt * 4.5);
+    parallaxY += (pGoalY - parallaxY) * Math.min(1, dt * 4.5);
+
+    const dest = getDestination(currentDestId);
+    const scene = scenes[currentDestId];
+
+    // Simulation updates
+    sky.update(dt, timeSec, width, horizonY, dest);
+    lanterns.update(dt);
+    fireworks.update(dt);
+
+    if (autoShowActive && timeSec >= nextAutoAt) {
+      fireworks.launch({ paletteId: selectedPalette, type: selectedShape });
+      nextAutoAt = timeSec + rand(1.05, 2.25);
+    }
+
+    const sc: SceneContext = {
+      ctx: canvasCtx,
+      width,
+      height,
+      horizonY,
+      timeSec,
+      dpr,
+      quality: settings.quality,
+      parallaxX,
+      parallaxY,
+      skyFlash: fireworks.skyFlash,
+      skyFlashRgb: fireworks.skyFlashRgb,
+      skyFlashX: fireworks.skyFlashX,
+      skyFlashY: fireworks.skyFlashY,
+      lights: fireworks.getLights()
+    };
+
+    // Subtle camera shake on grand bursts
+    const shakeMag = settings.screenShake ? fireworks.shakeAmount * 3.8 : 0;
+    const sx = shakeMag > 0.1 ? (Math.random() - 0.5) * shakeMag : 0;
+    const sy = shakeMag > 0.1 ? (Math.random() - 0.5) * shakeMag : 0;
+
+    canvasCtx.save();
+    canvasCtx.translate(sx, sy);
+
+    // 1. Sky, stars, photographic moon & lit clouds
+    sky.drawSky(
+      canvasCtx,
+      dest,
+      width,
+      height,
+      horizonY,
+      timeSec,
+      parallaxX,
+      parallaxY,
+      fireworks.skyFlash,
+      fireworks.skyFlashRgb,
+      fireworks.skyFlashX,
+      fireworks.skyFlashY,
+      sc.lights
+    );
+    lanterns.drawAmbient(canvasCtx, timeSec);
+
+    // 2. Horizon landmark silhouette & animations (behind fireworks/water)
+    scene.drawHorizon(sc);
+
+    // 3. Fireworks, smoke & Wish Lanterns
+    fireworks.draw(canvasCtx, timeSec);
+    lanterns.drawWishes(canvasCtx, timeSec);
+
+    // 4. Capture upper canvas for real inverted wave-displaced water reflections!
+    water.captureScene(el.canvas, width, horizonY, dpr);
+
+    // 5. Render realistic water with reflections + specular light columns
+    const moon = sky.getMoonPos(dest, width, height, horizonY);
+    const waterLights = [
+      ...scene.getWaterLights(sc),
+      ...fireworks.getWaterLights(),
+      ...lanterns.getWaterLights(timeSec)
+    ];
+    water.draw(
+      canvasCtx,
+      dest,
+      width,
+      height,
+      horizonY,
+      timeSec,
+      settings.quality,
+      moon.x + parallaxX * 0.22,
+      moon.r,
+      waterLights
+    );
+
+    // 6. Optional foreground layer (Rayong boats/chedi/beach, Fuji sakura branch, Paris/Sydney/NY boats)
+    if (scene.drawForeground) {
+      scene.drawForeground(sc);
+    }
+
+    canvasCtx.restore();
+  }
+
+  requestAnimationFrame(renderFrame);
+}
+
+// ============================================================================
+// 6. EVENT WIRING
+// ============================================================================
+buildDockControls(
+  el,
+  (id) => switchDestination(id, true),
+  (shape) => {
+    selectedShape = shape;
+    syncDockActiveStates(el, currentDestId, selectedShape, selectedPalette);
+  },
+  (pal) => {
+    selectedPalette = pal;
+    syncDockActiveStates(el, currentDestId, selectedShape, selectedPalette);
+  }
+);
+
+syncDockActiveStates(el, currentDestId, selectedShape, selectedPalette);
+syncSettingsUI(el, settings);
+updateLocationHeader(el, currentDestId);
+audio.setAmbientKind(getDestination(currentDestId).water.ambientSound);
+audio.setAmbienceEnabled(settings.ambience);
+
+// Keep live destination clock updated every second
+window.setInterval(() => {
+  el.locClock.textContent = formatLocalTime(getDestination(currentDestId).timezone);
+}, 1000);
+
+// Pointer fireworks & drag salvo
+el.canvas.addEventListener("pointerdown", (e) => {
+  isPointerDown = true;
+  const rect = el.canvas.getBoundingClientRect();
+  const x = e.clientX - rect.left;
+  const y = Math.min(e.clientY - rect.top, horizonY * 0.72);
+  launchAt(x, y);
+  lastDragLaunchMs = performance.now();
+});
+
+el.stage.addEventListener("pointermove", (e) => {
+  const rect = el.stage.getBoundingClientRect();
+  const nx = (e.clientX - rect.left) / Math.max(1, rect.width) - 0.5;
+  const ny = (e.clientY - rect.top) / Math.max(1, rect.height) - 0.5;
+  targetParallaxX = clamp(-nx * 18, -12, 12);
+  targetParallaxY = clamp(-ny * 8, -5, 5);
+
+  if (isPointerDown && e.target === el.canvas) {
+    const now = performance.now();
+    if (now - lastDragLaunchMs > 170) {
+      const x = e.clientX - rect.left;
+      const y = Math.min(e.clientY - rect.top, horizonY * 0.72);
+      launchAt(x, y);
+      lastDragLaunchMs = now;
+    }
+  }
+});
+
+window.addEventListener("pointerup", () => {
+  isPointerDown = false;
+});
+
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) {
+    fireworks.clearPending();
+  } else {
+    lastFrameMs = performance.now();
+  }
+});
+
+// Top HUD & Popovers
+el.autoShowBtn.addEventListener("click", toggleAutoShow);
+el.finaleBtn.addEventListener("click", triggerGrandFinale);
+el.soundBtn.addEventListener("click", toggleSound);
+el.snapshotBtn.addEventListener("click", captureSnapshot);
+
+el.cinemaBtn.addEventListener("click", () => {
+  el.stage.classList.add("cinema-hidden");
+  el.lanternPopover.classList.remove("open");
+  el.settingsPopover.classList.remove("open");
+});
+
+el.cinemaRestoreBtn.addEventListener("click", () => {
+  el.stage.classList.remove("cinema-hidden");
+});
+
+el.lanternBtn.addEventListener("click", () => {
+  el.settingsPopover.classList.remove("open");
+  el.lanternPopover.classList.toggle("open");
+  if (el.lanternPopover.classList.contains("open")) el.lanternInput.focus();
+});
+
+el.closeLanternBtn.addEventListener("click", () => el.lanternPopover.classList.remove("open"));
+
+el.quickWishChips.querySelectorAll<HTMLButtonElement>(".chip-btn").forEach((chip) => {
+  chip.addEventListener("click", () => {
+    el.lanternInput.value = chip.dataset.wish || "";
+    el.lanternInput.focus();
+  });
+});
+
+bindLanternTintSelector((tint) => {
+  selectedLanternTint = tint;
+});
+
+function handleSendLantern(): void {
+  const text = el.lanternInput.value.trim();
+  if (!text) {
+    showToast(el, "พิมพ์ข้อความสั้นๆ ก่อนปล่อยโคมนะ");
+    return;
+  }
+  const sender = roomClient.getState().code ? el.displayNameInput.value.trim() || "เพื่อน" : "";
+  lanterns.spawnWish(text, sender, selectedLanternTint);
+  if (roomClient.getState().code) {
+    roomClient.sendLantern(text, selectedLanternTint);
+  }
+  el.lanternInput.value = "";
+  el.lanternPopover.classList.remove("open");
+}
+
+el.sendLanternBtn.addEventListener("click", handleSendLantern);
+el.lanternInput.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") handleSendLantern();
+});
+
+// Settings popover
+el.settingsBtn.addEventListener("click", () => {
+  el.lanternPopover.classList.remove("open");
+  el.settingsPopover.classList.toggle("open");
+});
+el.closeSettingsBtn.addEventListener("click", () => el.settingsPopover.classList.remove("open"));
+
+el.qualityGroup.querySelectorAll<HTMLButtonElement>(".seg-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const q = (btn.dataset.quality as QualityLevel) || "high";
+    settings.quality = q;
+    saveSettings();
+    syncSettingsUI(el, settings);
+    rebuildAll();
+    showToast(el, q === "high" ? "ปรับคุณภาพกราฟิก: สูง" : q === "medium" ? "ปรับคุณภาพกราฟิก: กลาง" : "ปรับคุณภาพกราฟิก: ประหยัดพลังงาน");
+  });
+});
+
+el.toggleAmbience.addEventListener("click", () => {
+  settings.ambience = !settings.ambience;
+  audio.setAmbienceEnabled(settings.ambience);
+  saveSettings();
+  syncSettingsUI(el, settings);
+});
+
+el.toggleParallax.addEventListener("click", () => {
+  settings.parallax = !settings.parallax;
+  saveSettings();
+  syncSettingsUI(el, settings);
+});
+
+el.toggleShake.addEventListener("click", () => {
+  settings.screenShake = !settings.screenShake;
+  saveSettings();
+  syncSettingsUI(el, settings);
+});
+
+// Reactions in room
+el.reactionBar.querySelectorAll<HTMLButtonElement>(".react-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const emoji = btn.dataset.emoji || "✨";
+    const name = el.displayNameInput.value.trim() || "ฉัน";
+    const xNorm = rand(0.18, 0.82);
+    fireworks.spawnReaction(emoji, name, xNorm);
+    roomClient.sendReaction(emoji, xNorm);
+  });
+});
+
+// Room Modal
+el.watchTogetherBtn.addEventListener("click", () => {
+  el.lanternPopover.classList.remove("open");
+  el.settingsPopover.classList.remove("open");
+  syncRoomUI(el, roomClient.getState());
+  el.roomModal.classList.add("open");
+});
+
+el.closeModalBtn.addEventListener("click", () => el.roomModal.classList.remove("open"));
+el.roomModal.addEventListener("click", (e) => {
+  if (e.target === el.roomModal) el.roomModal.classList.remove("open");
+});
+
+el.tabCreate.addEventListener("click", () => {
+  el.tabCreate.classList.add("active");
+  el.tabJoin.classList.remove("active");
+  el.panelCreate.style.display = "flex";
+  el.panelJoin.style.display = "none";
+});
+
+el.tabJoin.addEventListener("click", () => {
+  el.tabJoin.classList.add("active");
+  el.tabCreate.classList.remove("active");
+  el.panelJoin.style.display = "flex";
+  el.panelCreate.style.display = "none";
+  el.joinCodeInput.focus();
+});
+
+el.createRoomConfirmBtn.addEventListener("click", () => {
+  void roomClient.createRoom(el.displayNameInput.value, currentDestId);
+});
+
+el.joinRoomConfirmBtn.addEventListener("click", () => {
+  void roomClient.joinRoom(el.joinCodeInput.value, el.displayNameInput.value, currentDestId);
+});
+
+el.copyRoomBtn.addEventListener("click", () => {
+  const code = roomClient.getState().code;
+  if (!code) return;
+  copyText(code);
+  showToast(el, `คัดลอกรหัสห้อง ${code} แล้ว`);
+});
+
+el.copyLinkBtn.addEventListener("click", () => {
+  const code = roomClient.getState().code;
+  if (!code) return;
+  const url = new URL(window.location.href);
+  url.searchParams.set("room", code);
+  copyText(url.toString());
+  showToast(el, "คัดลอกลิงก์ชวนเพื่อนแล้ว");
+});
+
+el.leaveRoomBtn.addEventListener("click", () => {
+  roomClient.leaveRoom();
+  el.roomModal.classList.remove("open");
+});
+
+// Keyboard shortcuts
+window.addEventListener("keydown", (e) => {
+  const target = e.target as HTMLElement | null;
+  if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) {
+    if (e.key === "Escape") {
+      el.lanternPopover.classList.remove("open");
+      el.settingsPopover.classList.remove("open");
+      el.roomModal.classList.remove("open");
+    }
+    return;
+  }
+
+  if (e.key >= "1" && e.key <= "7") {
+    const dest = DESTINATIONS[Number(e.key) - 1];
+    if (dest) switchDestination(dest.id, true);
+    return;
+  }
+
+  switch (e.key.toLowerCase()) {
+    case " ":
+      e.preventDefault();
+      launchAt(rand(width * 0.16, width * 0.84), rand(height * 0.14, horizonY * 0.56));
+      break;
+    case "g":
+      triggerGrandFinale();
+      break;
+    case "a":
+      toggleAutoShow();
+      break;
+    case "m":
+      toggleSound();
+      break;
+    case "s":
+      captureSnapshot();
+      break;
+    case "h":
+      el.stage.classList.toggle("cinema-hidden");
+      el.lanternPopover.classList.remove("open");
+      el.settingsPopover.classList.remove("open");
+      break;
+    case "l":
+      el.settingsPopover.classList.remove("open");
+      el.lanternPopover.classList.toggle("open");
+      if (el.lanternPopover.classList.contains("open")) el.lanternInput.focus();
+      break;
+    case "escape":
+      el.lanternPopover.classList.remove("open");
+      el.settingsPopover.classList.remove("open");
+      el.roomModal.classList.remove("open");
+      break;
+  }
+});
+
+// ============================================================================
+// 7. INITIALIZE
+// ============================================================================
+rebuildAll();
+
+// Handle ?room=XXXXXX invite URL
+const params = new URLSearchParams(window.location.search);
+const roomParam = params.get("room");
+if (roomParam) {
+  el.joinCodeInput.value = roomParam.toUpperCase().slice(0, 6);
+  el.tabJoin.click();
+  el.roomModal.classList.add("open");
+}
+
+// Welcoming opening golden willow firework
+window.setTimeout(() => {
+  fireworks.launch({
+    x: width * 0.52,
+    y: horizonY * 0.38,
+    type: "willow",
+    paletteId: "gold"
+  });
+}, 550);
+
+requestAnimationFrame(renderFrame);
