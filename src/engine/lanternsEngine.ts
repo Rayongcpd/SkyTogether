@@ -300,26 +300,52 @@ export class LanternsEngine {
         ctx.arc(1.5, -11.5, 0.7, 0, Math.PI * 2);
         ctx.fill();
 
-        // Cute wide-open zigzag mouth glowing softly inside
-        ctx.fillStyle = "#3b201c";
-        ctx.beginPath();
-        ctx.moveTo(-6, 0);
-        ctx.bezierCurveTo(-6, -6, 6, -6, 6, 0);
-        ctx.quadraticCurveTo(5, 5, 0, 5);
-        ctx.quadraticCurveTo(-5, 5, -6, 0);
-        ctx.closePath();
+        // Clean wide-open mouth with short neat white zigzag teeth
+        ctx.save();
+        const traceMouth = () => {
+          ctx.beginPath();
+          ctx.moveTo(-6, -0.5);
+          ctx.bezierCurveTo(-6, -6.5, 6, -6.5, 6, -0.5);
+          ctx.bezierCurveTo(6, 5.2, -6, 5.2, -6, -0.5);
+          ctx.closePath();
+        };
+        traceMouth();
+        ctx.fillStyle = "#471e19";
         ctx.fill();
+        ctx.save();
+        traceMouth();
+        ctx.clip();
         ctx.fillStyle = "#ffffff";
+        // Short neat upper teeth
         ctx.beginPath();
-        ctx.moveTo(-4.8, -1.8);
-        ctx.lineTo(-2.6, 0.4);
-        ctx.lineTo(-0.4, -2.2);
-        ctx.lineTo(1.8, 0.4);
-        ctx.lineTo(4.0, -2.0);
-        ctx.lineTo(4.8, -1.8);
-        ctx.lineTo(0, -4.4);
+        ctx.moveTo(-6, -7);
+        ctx.lineTo(-4.8, -5.0);
+        ctx.lineTo(-3.2, -2.6);
+        ctx.lineTo(-1.6, -4.6);
+        ctx.lineTo(0, -2.4);
+        ctx.lineTo(1.6, -4.6);
+        ctx.lineTo(3.2, -2.6);
+        ctx.lineTo(4.8, -5.0);
+        ctx.lineTo(6, -7);
         ctx.closePath();
         ctx.fill();
+        // Short neat lower teeth
+        ctx.beginPath();
+        ctx.moveTo(-6, 6);
+        ctx.lineTo(-4.2, 4.4);
+        ctx.lineTo(-2.4, 2.5);
+        ctx.lineTo(0, 4.2);
+        ctx.lineTo(2.4, 2.5);
+        ctx.lineTo(4.2, 4.4);
+        ctx.lineTo(6, 6);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+        ctx.strokeStyle = "#3b2420";
+        ctx.lineWidth = 1.2;
+        traceMouth();
+        ctx.stroke();
+        ctx.restore();
       } else {
         const bodyGrad = ctx.createLinearGradient(0, -16, 0, 12);
         bodyGrad.addColorStop(0.0, style.paperTop);

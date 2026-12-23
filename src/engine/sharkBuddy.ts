@@ -48,7 +48,8 @@ export class SharkBuddyEngine {
   private jumpVy = 0;
   private pose: SharkPose = "fin";
   private poseTimer = 0;
-  private nextAutoPopTimer = 7.5;
+  private emergeT = 0;
+  private nextAutoPopTimer = 6.5;
   private tapToggle = false;
 
   private lookX = 0;
@@ -200,22 +201,27 @@ export class SharkBuddyEngine {
       }
     }
 
-    // Pose timers & periodic natural pop-up from dorsal-fin swim
+    // Pose timers & smooth waterline emerge spring (`0` submerged → `1` emerged)
     if (this.pose === "fin") {
+      this.emergeT += (0 - this.emergeT) * Math.min(1, dt * 6.5);
       this.nextAutoPopTimer -= dt;
       if (this.nextAutoPopTimer <= 0) {
-        this.nextAutoPopTimer = rand(6.5, 9.5);
+        this.nextAutoPopTimer = rand(6.0, 9.0);
         this.pose = "happy";
-        this.poseTimer = 2.6;
-        this.jumpVy = -140;
-        this.spawnSplash(this.x, this.baseY + 22 * this.scale, 44);
+        this.poseTimer = 2.9;
+        this.jumpVy = -145;
+        this.spawnSplash(this.x, this.baseY + 22 * this.scale, 50);
+        this.spawnBurstBubbles(4, false);
       }
-    } else if (this.poseTimer > 0) {
-      this.poseTimer -= dt;
-      if (this.poseTimer <= 0) {
-        this.pose = "fin";
-        this.nextAutoPopTimer = rand(6.5, 9.5);
-        this.spawnSplash(this.x, this.baseY + 22 * this.scale, 34);
+    } else {
+      this.emergeT += (1 - this.emergeT) * Math.min(1, dt * 11.5);
+      if (this.poseTimer > 0) {
+        this.poseTimer -= dt;
+        if (this.poseTimer <= 0) {
+          this.pose = "fin";
+          this.nextAutoPopTimer = rand(6.0, 9.0);
+          this.spawnSplash(this.x, this.baseY + 22 * this.scale, 36);
+        }
       }
     }
 
@@ -289,7 +295,8 @@ export class SharkBuddyEngine {
     drawCuteShark(ctx, this.x, drawY, s, this.pose, timeSec, {
       lookX: this.lookX,
       lookY: this.lookY,
-      blink: this.isBlinking
+      blink: this.isBlinking,
+      emerge: this.emergeT
     });
 
     // 3. Rising bubbles & mini hearts
