@@ -1,11 +1,15 @@
 export type DestinationId =
   | "rayong"
+  | "bangkok"
+  | "chiangmai"
   | "fuji"
   | "paris"
   | "sydney"
   | "newyork"
   | "london"
   | "dubai";
+
+export type ChoreographyPreset = "romantic" | "hanabi" | "festival";
 
 export type FireworkShape =
   | "random"
@@ -151,6 +155,7 @@ export interface RoomState {
   transport: "none" | "online" | "local-tabs";
   destinationId: DestinationId;
   isSpecial?: boolean;
+  autoShow?: boolean;
 }
 
 export interface AppSettings {

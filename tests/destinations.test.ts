@@ -3,10 +3,12 @@ import { DESTINATIONS, getDestination } from "../src/config/destinations";
 import { PALETTES, resolvePalette, SHAPES, SOLID_PALETTES } from "../src/config/fireworks";
 
 describe("destinations & fireworks config", () => {
-  it("defines 7 unique destinations with valid IANA timezones", () => {
-    expect(DESTINATIONS).toHaveLength(7);
+  it("defines 9 unique destinations with valid IANA timezones", () => {
+    expect(DESTINATIONS).toHaveLength(9);
     const ids = new Set(DESTINATIONS.map((d) => d.id));
-    expect(ids.size).toBe(7);
+    expect(ids.size).toBe(9);
+    expect(ids.has("bangkok")).toBe(true);
+    expect(ids.has("chiangmai")).toBe(true);
 
     for (const d of DESTINATIONS) {
       expect(d.sky).toHaveLength(4);

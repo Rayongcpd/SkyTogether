@@ -1,4 +1,5 @@
 import type {
+  ChoreographyPreset,
   DynamicLight,
   FireworkShape,
   QualityLevel,
@@ -16,9 +17,11 @@ interface Rocket {
   g: number;
   age: number;
   maxAge: number;
-  type: Exclude<FireworkShape, "random">;
+  type: Exclude<FireworkShape, "random"> | "text";
   palette: SolidPaletteConfig;
   senderName: string;
+  text?: string;
+  textPoints?: Array<{ dx: number; dy: number }>;
   trail: { x: number; y: number }[];
 }
 
@@ -35,10 +38,20 @@ interface Particle {
   life: number;
   size: number;
   palette: SolidPaletteConfig;
-  kind: "chrysanthemum" | "peony" | "willow" | "kamuro" | "palm" | "crossette" | "spark";
+  kind: "chrysanthemum" | "peony" | "willow" | "kamuro" | "palm" | "crossette" | "spark" | "text";
   splitDone?: boolean;
   twinklePhase: number;
   history: { x: number; y: number }[];
+}
+
+interface TapRipple {
+  x: number;
+  y: number;
+  rgb: string;
+  senderName: string;
+  age: number;
+  life: number;
+  isRemote: boolean;
 }
 
 interface SmokePuff {
@@ -113,6 +126,8 @@ export class FireworksEngine {
   private launchFlashes: LaunchFlash[] = [];
   private labels: BurstLabel[] = [];
   private reactions: FloatingReaction[] = [];
+  private ripples: TapRipple[] = [];
+  private textCanvas: HTMLCanvasElement | null = null;
   private seaEmitters: WaterLightSource[] = [];
   private activeLights: DynamicLight[] = [];
   private timers: number[] = [];
@@ -218,6 +233,9 @@ export class FireworksEngine {
       life: 0.22
     });
 
+    // Target sky tap ripple (highlights where friend tapped before rocket arrives)
+    this.spawnTapRipple(tx, ty, palette.rgb, options.senderName || "", Boolean(options.senderName));
+
     this.audio.onLaunch(clamp(sx / this.width, 0, 1));
 
     return {
@@ -226,6 +244,223 @@ export class FireworksEngine {
       shape: type,
       paletteId: palette.id
     };
+  }
+
+  spawnTapRipple(x: number, y: number, rgb: string, senderName = "", isRemote = false): void {
+    this.ripples.push({
+      x,
+      y,
+      rgb,
+      senderName: senderName.trim().slice(0, 18),
+      age: 0,
+      life: isRemote ? 1.15 : 0.72,
+      isRemote
+    });
+    if (this.ripples.length > 24) {
+      this.ripples.splice(0, this.ripples.length - 24);
+    }
+  }
+
+  private sampleTextPoints(text: string): Array<{ dx: number; dy: number }> {
+    if (typeof document === "undefined") return [];
+    const cw = 260;
+    const ch = 96;
+    if (!this.textCanvas) {
+      this.textCanvas = document.createElement("canvas");
+      this.textCanvas.width = cw;
+      this.textCanvas.height = ch;
+    }
+    const tctx = this.textCanvas.getContext("2d", { willReadFrequently: true });
+    if (!tctx) return [];
+
+    tctx.clearRect(0, 0, cw, ch);
+    tctx.fillStyle = "#ffffff";
+    tctx.textAlign = "center";
+    tctx.textBaseline = "middle";
+
+    let fontSize = 44;
+    tctx.font = `700 ${fontSize}px "Sarabun", "Noto Sans Thai", system-ui, sans-serif`;
+    const measured = tctx.measureText(text).width;
+    if (measured > 230) {
+      fontSize = Math.max(22, Math.floor((fontSize * 230) / measured));
+      tctx.font = `700 ${fontSize}px "Sarabun", "Noto Sans Thai", system-ui, sans-serif`;
+    }
+
+    // Draw slightly lower (y=52) to leave generous room for Thai upper/lower vowels and tone marks
+    tctx.fillText(text, cw / 2, 52);
+
+    const img = tctx.getImageData(0, 0, cw, ch).data;
+    const raw: Array<{ x: number; y: number }> = [];
+    let minX = cw;
+    let maxX = 0;
+    let minY = ch;
+    let maxY = 0;
+
+    for (let y = 0; y < ch; y += 2) {
+      for (let x = 0; x < cw; x += 2) {
+        const a = img[(y * cw + x) * 4 + 3];
+        if (a > 120) {
+          raw.push({ x, y });
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+
+    if (raw.length === 0) return [];
+    const cap = this.quality === "high" ? 150 : this.quality === "medium" ? 105 : 72;
+    const chosen: Array<{ x: number; y: number }> = [];
+    if (raw.length <= cap) {
+      chosen.push(...raw);
+    } else {
+      const step = raw.length / cap;
+      for (let i = 0; i < cap; i++) {
+        chosen.push(raw[Math.floor(i * step)]);
+      }
+    }
+
+    const cx = (minX + maxX) * 0.5;
+    const cy = (minY + maxY) * 0.5;
+    const spanW = Math.max(1, maxX - minX);
+    const targetSpan = clamp(Math.min(this.width, this.height) * 0.42, 160, 340);
+    const scale = targetSpan / Math.max(spanW, 120);
+
+    return chosen.map((p) => ({
+      dx: (p.x - cx) * scale,
+      dy: (p.y - cy) * scale
+    }));
+  }
+
+  launchText(
+    text: string,
+    options: { x?: number; y?: number; paletteId?: string; senderName?: string } = {}
+  ): { text: string; xNorm: number; yNorm: number; paletteId: string } | null {
+    const clean = text.trim().slice(0, 8);
+    if (!clean) return null;
+
+    const textPoints = this.sampleTextPoints(clean);
+    if (textPoints.length === 0) return null;
+
+    const tx =
+      options.x !== undefined
+        ? clamp(options.x, this.width * 0.16, this.width * 0.84)
+        : this.width * 0.5;
+    const ty =
+      options.y !== undefined
+        ? clamp(options.y, this.height * 0.14, this.horizonY * 0.56)
+        : this.horizonY * 0.34;
+
+    const sx = tx + rand(-this.width * 0.03, this.width * 0.03);
+    const sy = this.horizonY + 4;
+    const palette = resolvePalette(options.paletteId === "mix" ? "gold" : options.paletteId);
+
+    const travelTime = 0.82;
+    const g = 188;
+    const vx = (tx - sx) / travelTime;
+    const vy = (ty - sy - 0.5 * g * travelTime * travelTime) / travelTime;
+
+    this.rockets.push({
+      x: sx,
+      y: sy,
+      vx,
+      vy,
+      g,
+      age: 0,
+      maxAge: travelTime,
+      type: "text",
+      palette,
+      senderName: options.senderName || "",
+      text: clean,
+      textPoints,
+      trail: []
+    });
+
+    this.launchFlashes.push({
+      x: sx,
+      y: sy - 4,
+      rgb: palette.rgb,
+      age: 0,
+      life: 0.24
+    });
+
+    this.spawnTapRipple(tx, ty, palette.rgb, options.senderName || "", Boolean(options.senderName));
+    this.audio.onLaunch(clamp(sx / this.width, 0, 1));
+
+    return {
+      text: clean,
+      xNorm: clamp(tx / this.width, 0.16, 0.84),
+      yNorm: clamp(ty / this.horizonY, 0.14, 0.56),
+      paletteId: palette.id
+    };
+  }
+
+  launchChoreography(preset: ChoreographyPreset, paletteId = "mix"): void {
+    type Shot = { delay: number; nx: number; ny: number; type: FireworkShape; pal?: string };
+    let shots: Shot[];
+
+    if (preset === "romantic") {
+      shots = [
+        { delay: 0, nx: 0.32, ny: 0.32, type: "heart", pal: "rose" },
+        { delay: 220, nx: 0.68, ny: 0.32, type: "heart", pal: "rose" },
+        { delay: 1400, nx: 0.22, ny: 0.38, type: "willow", pal: "gold" },
+        { delay: 1680, nx: 0.78, ny: 0.38, type: "willow", pal: "gold" },
+        { delay: 3000, nx: 0.38, ny: 0.24, type: "ring", pal: "rose" },
+        { delay: 3250, nx: 0.62, ny: 0.24, type: "ring", pal: "gold" },
+        { delay: 4600, nx: 0.50, ny: 0.22, type: "heart", pal: "rose" },
+        { delay: 5600, nx: 0.26, ny: 0.26, type: "kamuro", pal: "gold" },
+        { delay: 5850, nx: 0.74, ny: 0.26, type: "kamuro", pal: "gold" },
+        { delay: 7200, nx: 0.50, ny: 0.20, type: "double", pal: "rose" }
+      ];
+    } else if (preset === "hanabi") {
+      shots = [
+        { delay: 0, nx: 0.50, ny: 0.26, type: "double", pal: "gold" },
+        { delay: 1200, nx: 0.26, ny: 0.30, type: "double", pal: "sapphire" },
+        { delay: 1380, nx: 0.74, ny: 0.30, type: "double", pal: "crimson" },
+        { delay: 2700, nx: 0.18, ny: 0.36, type: "palm", pal: "gold" },
+        { delay: 2900, nx: 0.50, ny: 0.22, type: "palm", pal: "silver" },
+        { delay: 3100, nx: 0.82, ny: 0.36, type: "palm", pal: "gold" },
+        { delay: 4600, nx: 0.34, ny: 0.25, type: "crossette", pal: "emerald" },
+        { delay: 4780, nx: 0.66, ny: 0.25, type: "crossette", pal: "amethyst" },
+        { delay: 6200, nx: 0.24, ny: 0.24, type: "chrysanthemum", pal: "silver" },
+        { delay: 6360, nx: 0.76, ny: 0.24, type: "chrysanthemum", pal: "silver" },
+        { delay: 7500, nx: 0.50, ny: 0.18, type: "kamuro", pal: "gold" }
+      ];
+    } else {
+      // festival — energetic rainbow sweep + triple finale
+      const wavePals = ["crimson", "gold", "emerald", "sapphire", "amethyst"];
+      shots = [
+        ...wavePals.map((pal, i) => ({
+          delay: i * 240,
+          nx: 0.16 + i * 0.17,
+          ny: 0.36 - Math.sin((i / 4) * Math.PI) * 0.10,
+          type: "peony" as FireworkShape,
+          pal
+        })),
+        { delay: 1900, nx: 0.28, ny: 0.26, type: "ring", pal: "gold" },
+        { delay: 2050, nx: 0.72, ny: 0.26, type: "ring", pal: "rose" },
+        { delay: 3100, nx: 0.78, ny: 0.34, type: "crossette", pal: "emerald" },
+        { delay: 3320, nx: 0.50, ny: 0.22, type: "double", pal: "sapphire" },
+        { delay: 3540, nx: 0.22, ny: 0.34, type: "crossette", pal: "crimson" },
+        { delay: 5000, nx: 0.34, ny: 0.24, type: "palm", pal: "gold" },
+        { delay: 5180, nx: 0.66, ny: 0.24, type: "palm", pal: "gold" },
+        { delay: 6500, nx: 0.22, ny: 0.22, type: "kamuro", pal: "gold" },
+        { delay: 6680, nx: 0.50, ny: 0.17, type: "kamuro", pal: "silver" },
+        { delay: 6860, nx: 0.78, ny: 0.22, type: "kamuro", pal: "gold" }
+      ];
+    }
+
+    for (const s of shots) {
+      this.schedule(s.delay, () => {
+        this.launch({
+          x: this.width * s.nx,
+          y: this.horizonY * (s.ny / 0.69),
+          type: s.type,
+          paletteId: paletteId === "mix" ? (s.pal ?? "mix") : paletteId
+        });
+      });
+    }
   }
 
   launchGrandFinale(paletteId = "mix"): void {
@@ -335,7 +570,25 @@ export class FireworksEngine {
       });
     };
 
-    if (r.type === "heart") {
+    if (r.type === "text" && r.textPoints) {
+      const D = 3.6;
+      for (const pt of r.textPoints) {
+        pushP({
+          x: r.x,
+          y: r.y,
+          z: 0,
+          vx: pt.dx * D + rand(-6, 6),
+          vy: pt.dy * D + rand(-6, 6),
+          vz: rand(-18, 18),
+          drag: D,
+          gravity: 14,
+          life: rand(2.2, 2.75),
+          size: rand(1.7, 2.4),
+          palette: r.palette,
+          kind: "text"
+        });
+      }
+    } else if (r.type === "heart") {
       const count = Math.round(62 * dens);
       const yaw = rand(-0.42, 0.42);
       const cy = Math.cos(yaw);
@@ -620,6 +873,11 @@ export class FireworksEngine {
       if (rx.age >= rx.life) this.reactions.splice(i, 1);
     }
 
+    for (let i = this.ripples.length - 1; i >= 0; i--) {
+      this.ripples[i].age += dt;
+      if (this.ripples[i].age >= this.ripples[i].life) this.ripples.splice(i, 1);
+    }
+
     const fwRefMap = new Map<number, { sumX: number; intensity: number; rgb: string; spread: number }>();
 
     for (let i = this.rockets.length - 1; i >= 0; i--) {
@@ -700,7 +958,9 @@ export class FireworksEngine {
                   ? 10
                   : p.kind === "peony"
                     ? 4
-                    : 2;
+                    : p.kind === "text"
+                      ? 3
+                      : 2;
       p.history.push({ x: p.x, y: p.y });
       if (p.history.length > maxTrail) p.history.shift();
 
@@ -826,13 +1086,19 @@ export class FireworksEngine {
       const zScale = clamp(1 + p.z / 520, 0.62, 1.38);
 
       const twinkle =
-        (p.kind === "willow" || p.kind === "kamuro") && ratio > 0.30
-          ? 0.38 + 0.62 * Math.sin(timeSec * 23 + p.twinklePhase)
-          : ratio > 0.72
-            ? 0.65 + 0.35 * Math.sin(timeSec * 18 + p.twinklePhase)
-            : 1;
+        p.kind === "text"
+          ? 0.72 + 0.28 * Math.sin(timeSec * 16 + p.twinklePhase)
+          : (p.kind === "willow" || p.kind === "kamuro") && ratio > 0.30
+            ? 0.38 + 0.62 * Math.sin(timeSec * 23 + p.twinklePhase)
+            : ratio > 0.72
+              ? 0.65 + 0.35 * Math.sin(timeSec * 18 + p.twinklePhase)
+              : 1;
 
-      const colorRgb = ratio > 0.64 ? p.palette.secondaryRgb : p.palette.rgb;
+      const colorRgb = p.kind === "text"
+        ? (ratio > 0.78 ? p.palette.secondaryRgb : p.palette.rgb)
+        : ratio > 0.64
+          ? p.palette.secondaryRgb
+          : p.palette.rgb;
 
       if (p.history.length > 1) {
         for (let i = 1; i < p.history.length; i++) {
@@ -849,9 +1115,22 @@ export class FireworksEngine {
         }
       }
 
-      const headR = p.size * zScale * (ratio < 0.22 ? 1.55 : 1.05);
+      const headR = p.size * zScale * (p.kind === "text" ? 1.25 : ratio < 0.22 ? 1.55 : 1.05);
+      if (p.kind === "text" && alpha > 0.08) {
+        const tg = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, headR * 3.1);
+        tg.addColorStop(0, `rgba(${colorRgb}, ${(alpha * 0.42 * twinkle).toFixed(3)})`);
+        tg.addColorStop(1, "rgba(0, 0, 0, 0)");
+        ctx.fillStyle = tg;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, headR * 3.1, 0, Math.PI * 2);
+        ctx.fill();
+      }
       ctx.fillStyle =
-        ratio < 0.20 ? p.palette.core : `rgba(${colorRgb}, ${(alpha * twinkle).toFixed(3)})`;
+        p.kind === "text" && ratio < 0.45
+          ? p.palette.core
+          : ratio < 0.20
+            ? p.palette.core
+            : `rgba(${colorRgb}, ${(alpha * twinkle).toFixed(3)})`;
       ctx.beginPath();
       ctx.arc(p.x, p.y, headR, 0, Math.PI * 2);
       ctx.fill();
@@ -859,7 +1138,46 @@ export class FireworksEngine {
 
     ctx.restore();
 
-    // 3. Sender labels on friend fireworks
+    // 3. Target sky tap ripples (subtle for local, glowing + name tag for friends)
+    for (const rp of this.ripples) {
+      const t = clamp(rp.age / rp.life, 0, 1);
+      const easeOut = 1 - Math.pow(1 - t, 3);
+      const maxR = rp.isRemote ? 46 : 30;
+      const radius = 5 + easeOut * maxR;
+      const alpha = (1 - t) * (rp.isRemote ? 0.78 : 0.40);
+
+      ctx.save();
+      ctx.strokeStyle = `rgba(${rp.rgb}, ${alpha.toFixed(3)})`;
+      ctx.lineWidth = rp.isRemote ? 1.8 : 1.2;
+      ctx.beginPath();
+      ctx.arc(rp.x, rp.y, radius, 0, Math.PI * 2);
+      ctx.stroke();
+
+      if (rp.isRemote) {
+        ctx.strokeStyle = `rgba(255, 248, 224, ${(alpha * 0.65).toFixed(3)})`;
+        ctx.lineWidth = 1.0;
+        ctx.beginPath();
+        ctx.arc(rp.x, rp.y, Math.max(2, radius * 0.56), 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      ctx.fillStyle = `rgba(255, 252, 236, ${(alpha * 0.9).toFixed(3)})`;
+      ctx.beginPath();
+      ctx.arc(rp.x, rp.y, rp.isRemote ? 2.4 : 1.6, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (rp.isRemote && rp.senderName) {
+        ctx.font = '500 11px "Sarabun", "Noto Sans Thai", sans-serif';
+        ctx.textAlign = "center";
+        ctx.fillStyle = `rgba(255, 242, 208, ${(alpha * 1.05).toFixed(3)})`;
+        ctx.shadowColor = "rgba(0, 0, 0, 0.85)";
+        ctx.shadowBlur = 7;
+        ctx.fillText(rp.senderName, rp.x, rp.y - radius * 0.42 - 12);
+      }
+      ctx.restore();
+    }
+
+    // 4. Sender labels on friend fireworks
     for (const bl of this.labels) {
       const a = Math.sin((bl.age / bl.life) * Math.PI) * 0.88;
       ctx.save();

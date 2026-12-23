@@ -9,6 +9,8 @@ const ROOM_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const VALID_TINTS = new Set(["gold", "rose", "jade"]);
 const VALID_DESTINATIONS = new Set([
   "rayong",
+  "bangkok",
+  "chiangmai",
   "fuji",
   "paris",
   "sydney",
@@ -16,6 +18,7 @@ const VALID_DESTINATIONS = new Set([
   "london",
   "dubai"
 ]);
+const VALID_CHOREOGRAPHIES = new Set(["romantic", "hanabi", "festival"]);
 
 function sanitizeName(raw) {
   const cleaned = String(raw ?? "").trim().slice(0, 18);
@@ -108,6 +111,7 @@ export function createRoomManager(options = {}) {
       rooms.set(specialCode, {
         code: specialCode,
         destinationId: sanitizeDestination(savedRoom.destinationId),
+        autoShow: false,
         updatedAt: Date.now(),
         members: new Map(),
         lanterns,
@@ -180,6 +184,7 @@ export function createRoomManager(options = {}) {
       room = {
         code,
         destinationId: sanitizeDestination(destinationId),
+        autoShow: false,
         updatedAt: Date.now(),
         members: new Map(),
         lanterns: [],
@@ -283,6 +288,7 @@ export function createRoomManager(options = {}) {
       code: room.code,
       memberId,
       destinationId: room.destinationId,
+      autoShow: Boolean(room.autoShow),
       members,
       isSpecial: special,
       hasCloudStore: Boolean(store),
@@ -442,6 +448,71 @@ export function createRoomManager(options = {}) {
         );
         break;
       }
+      case "toggle_auto_show": {
+        room.autoShow = Boolean(msg.enabled);
+        room.updatedAt = Date.now();
+        broadcast(
+          room,
+          {
+            type: "auto_show_changed",
+            enabled: room.autoShow,
+            byId: member.id,
+            byName: member.name
+          },
+          member.id
+        );
+        break;
+      }
+      case "start_countdown": {
+        const seconds = Math.round(clamp(msg.seconds ?? 5, 3, 10));
+        const paletteId = String(msg.paletteId ?? "mix").slice(0, 20);
+        broadcast(
+          room,
+          {
+            type: "countdown",
+            seconds,
+            paletteId,
+            senderId: member.id,
+            senderName: member.name
+          },
+          member.id
+        );
+        break;
+      }
+      case "launch_text_firework": {
+        const text = String(msg.text ?? "").trim().slice(0, 8);
+        if (!text) return;
+        broadcast(
+          room,
+          {
+            type: "text_firework",
+            text,
+            xNorm: clamp(msg.xNorm ?? 0.5, 0.16, 0.84),
+            yNorm: clamp(msg.yNorm ?? 0.34, 0.14, 0.56),
+            paletteId: String(msg.paletteId ?? "gold").slice(0, 20),
+            senderId: member.id,
+            senderName: member.name
+          },
+          member.id
+        );
+        break;
+      }
+      case "launch_choreography": {
+        const preset = VALID_CHOREOGRAPHIES.has(msg.preset) ? msg.preset : "romantic";
+        const paletteId = String(msg.paletteId ?? "mix").slice(0, 20);
+        broadcast(
+          room,
+          {
+            type: "choreography",
+            preset,
+            paletteId,
+            senderId: member.id,
+            senderName: member.name
+          },
+          member.id
+        );
+        break;
+      }
       case "send_lantern": {
         const text = sanitizeText(msg.text);
         if (!text) return;
@@ -582,6 +653,7 @@ export function createRoomManager(options = {}) {
       return {
         code: r.code,
         destinationId: r.destinationId,
+        autoShow: Boolean(r.autoShow),
         members: serializeMembers(r),
         isSpecial: isSpecialCode(r.code),
         lanterns: [...r.lanterns]

@@ -1,4 +1,11 @@
-import type { DestinationId, LanternTint, RoomMember, RoomState, SavedLantern } from "../types";
+import type {
+  ChoreographyPreset,
+  DestinationId,
+  LanternTint,
+  RoomMember,
+  RoomState,
+  SavedLantern
+} from "../types";
 
 export interface RoomClientCallbacks {
   onStateChange: (state: RoomState) => void;
@@ -10,6 +17,16 @@ export interface RoomClientCallbacks {
     senderName: string;
   }) => void;
   onFinale: (payload: { paletteId: string; senderName: string }) => void;
+  onAutoShow: (payload: { enabled: boolean; byName: string }) => void;
+  onCountdown: (payload: { seconds: number; paletteId: string; senderName: string }) => void;
+  onTextFirework: (payload: {
+    text: string;
+    xNorm: number;
+    yNorm: number;
+    paletteId: string;
+    senderName: string;
+  }) => void;
+  onChoreography: (payload: { preset: ChoreographyPreset; paletteId: string; senderName: string }) => void;
   onLantern: (payload: { id?: string; text: string; tint: LanternTint; senderName: string; createdAt?: number }) => void;
   onLanternsUpdated: (lanterns: SavedLantern[], initial: boolean, isSpecial: boolean) => void;
   onDestination: (payload: { destinationId: DestinationId; byName: string }) => void;
@@ -202,7 +219,8 @@ export class RoomClient {
           members: (Array.isArray(msg.members) ? msg.members : []) as RoomMember[],
           transport: "online",
           destinationId: (msg.destinationId as DestinationId) ?? this.lastDest,
-          isSpecial
+          isSpecial,
+          autoShow: Boolean(msg.autoShow)
         };
         this.emitState();
 
@@ -229,6 +247,9 @@ export class RoomClient {
 
         if (this.state.destinationId !== this.lastDest && !msg.created) {
           this.cb.onDestination({ destinationId: this.state.destinationId, byName: "ห้อง" });
+        }
+        if (this.state.autoShow && !msg.created) {
+          this.cb.onAutoShow({ enabled: true, byName: "ห้อง" });
         }
         break;
       }
@@ -278,6 +299,44 @@ export class RoomClient {
       }
       case "finale": {
         this.cb.onFinale({
+          paletteId: String(msg.paletteId ?? "mix"),
+          senderName: String(msg.senderName ?? "เพื่อน")
+        });
+        break;
+      }
+      case "auto_show_changed": {
+        const enabled = Boolean(msg.enabled);
+        this.state.autoShow = enabled;
+        this.cb.onAutoShow({
+          enabled,
+          byName: String(msg.byName ?? "เพื่อน")
+        });
+        break;
+      }
+      case "countdown": {
+        this.cb.onCountdown({
+          seconds: Number(msg.seconds ?? 5),
+          paletteId: String(msg.paletteId ?? "mix"),
+          senderName: String(msg.senderName ?? "เพื่อน")
+        });
+        break;
+      }
+      case "text_firework": {
+        this.cb.onTextFirework({
+          text: String(msg.text ?? ""),
+          xNorm: Number(msg.xNorm ?? 0.5),
+          yNorm: Number(msg.yNorm ?? 0.34),
+          paletteId: String(msg.paletteId ?? "gold"),
+          senderName: String(msg.senderName ?? "เพื่อน")
+        });
+        break;
+      }
+      case "choreography": {
+        const rawPreset = String(msg.preset ?? "romantic");
+        const preset: ChoreographyPreset =
+          rawPreset === "hanabi" || rawPreset === "festival" ? rawPreset : "romantic";
+        this.cb.onChoreography({
+          preset,
           paletteId: String(msg.paletteId ?? "mix"),
           senderName: String(msg.senderName ?? "เพื่อน")
         });
@@ -386,6 +445,36 @@ export class RoomClient {
         });
       } else if (msg.type === "finale") {
         this.cb.onFinale({
+          paletteId: String(msg.paletteId ?? "mix"),
+          senderName: String(msg.senderName ?? "เพื่อน")
+        });
+      } else if (msg.type === "toggle_auto_show") {
+        const enabled = Boolean(msg.enabled);
+        this.state.autoShow = enabled;
+        this.cb.onAutoShow({
+          enabled,
+          byName: String(msg.senderName ?? "เพื่อน")
+        });
+      } else if (msg.type === "start_countdown") {
+        this.cb.onCountdown({
+          seconds: Number(msg.seconds ?? 5),
+          paletteId: String(msg.paletteId ?? "mix"),
+          senderName: String(msg.senderName ?? "เพื่อน")
+        });
+      } else if (msg.type === "launch_text_firework") {
+        this.cb.onTextFirework({
+          text: String(msg.text ?? ""),
+          xNorm: Number(msg.xNorm ?? 0.5),
+          yNorm: Number(msg.yNorm ?? 0.34),
+          paletteId: String(msg.paletteId ?? "gold"),
+          senderName: String(msg.senderName ?? "เพื่อน")
+        });
+      } else if (msg.type === "launch_choreography") {
+        const rawPreset = String(msg.preset ?? "romantic");
+        const preset: ChoreographyPreset =
+          rawPreset === "hanabi" || rawPreset === "festival" ? rawPreset : "romantic";
+        this.cb.onChoreography({
+          preset,
           paletteId: String(msg.paletteId ?? "mix"),
           senderName: String(msg.senderName ?? "เพื่อน")
         });
@@ -531,6 +620,32 @@ export class RoomClient {
 
   sendFinale(paletteId: string): void {
     this.emit({ type: "launch_finale", paletteId });
+  }
+
+  sendAutoShow(enabled: boolean): void {
+    this.state.autoShow = enabled;
+    this.emit({ type: "toggle_auto_show", enabled });
+  }
+
+  sendCountdown(seconds: number, paletteId: string): void {
+    this.emit({ type: "start_countdown", seconds, paletteId });
+  }
+
+  sendTextFirework(text: string, xNorm: number, yNorm: number, paletteId: string): void {
+    this.emit({ type: "launch_text_firework", text, xNorm, yNorm, paletteId });
+  }
+
+  sendChoreography(preset: ChoreographyPreset, paletteId: string): void {
+    this.emit({ type: "launch_choreography", preset, paletteId });
+  }
+
+  isAutoShowDriver(): boolean {
+    if (!this.state.code || this.state.members.length === 0) return true;
+    if (this.state.transport === "online") {
+      return this.state.members[0]?.id === this.state.memberId;
+    }
+    const ids = this.state.members.map((m) => m.id).sort();
+    return ids[0] === this.state.memberId;
   }
 
   sendLantern(text: string, tint: LanternTint): void {

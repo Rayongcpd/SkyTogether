@@ -548,7 +548,7 @@ input:focus-visible {
   left: 50%;
   transform: translateX(-50%);
   z-index: 20;
-  width: min(1040px, calc(100vw - 24px));
+  width: min(1140px, calc(100vw - 24px));
   padding: 10px 14px;
   border-radius: 22px;
   display: flex;
@@ -741,6 +741,101 @@ input:focus-visible {
 
 .tap-hint.hidden {
   opacity: 0;
+}
+
+/* Show Studio Popover sections */
+.studio-section {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding-top: 9px;
+  border-top: 1px solid rgba(255, 228, 168, 0.14);
+}
+
+.studio-label {
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.preset-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.preset-btn {
+  appearance: none;
+  border: 1px solid rgba(255, 224, 150, 0.28);
+  background: rgba(255, 200, 100, 0.08);
+  color: var(--gold-soft);
+  font-family: var(--sans-font);
+  font-size: 12px;
+  font-weight: 500;
+  padding: 8px 6px;
+  border-radius: 12px;
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+
+.preset-btn:hover {
+  background: rgba(255, 200, 100, 0.22);
+  border-color: rgba(255, 224, 150, 0.70);
+  box-shadow: 0 0 14px rgba(255, 196, 84, 0.20);
+}
+
+/* Synced Countdown Overlay */
+.countdown-overlay {
+  position: absolute;
+  top: 22%;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 38;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.28s ease;
+}
+
+.countdown-overlay.active {
+  opacity: 1;
+}
+
+.countdown-number {
+  font-family: var(--mono-font);
+  font-size: clamp(68px, 14vw, 128px);
+  font-weight: 600;
+  line-height: 1;
+  color: #fff6da;
+  text-shadow:
+    0 0 24px rgba(255, 202, 98, 0.85),
+    0 0 56px rgba(255, 148, 52, 0.55),
+    0 6px 28px rgba(0, 0, 0, 0.82);
+}
+
+.countdown-number.pop {
+  animation: countdownPop 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes countdownPop {
+  0% { transform: scale(1.38); opacity: 0.35; }
+  45% { transform: scale(0.96); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+.countdown-caption {
+  font-size: 13.5px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  color: var(--gold-soft);
+  padding: 4px 14px;
+  border-radius: 999px;
+  background: rgba(6, 14, 28, 0.56);
+  border: 1px solid rgba(255, 224, 150, 0.28);
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.9);
+  white-space: nowrap;
 }
 
 /* Toast Stack */

@@ -234,4 +234,128 @@ describe("Watch Together room manager", () => {
     manager.handleMessage(client, JSON.stringify({ type: "clear_lanterns" }));
     expect(cleared).toBe(true);
   });
+
+  it("syncs new Thai destinations, auto-show, countdown, text fireworks, and choreography", () => {
+    const manager = createRoomManager({ cleanupGraceMs: 0 });
+    const host = makeFakeSocket();
+    const guest = makeFakeSocket();
+    const lateJoiner = makeFakeSocket();
+
+    manager.handleMessage(host, JSON.stringify({
+      type: "create_room",
+      name: "Host",
+      destinationId: "bangkok"
+    }));
+    const code = (host.sent.at(-1) as { code: string; destinationId: string }).code;
+    expect(host.sent.at(-1)).toMatchObject({
+      type: "room_joined",
+      destinationId: "bangkok",
+      autoShow: false
+    });
+
+    manager.handleMessage(guest, JSON.stringify({
+      type: "join_room",
+      code,
+      name: "Guest"
+    }));
+
+    // Switch destination to chiangmai
+    manager.handleMessage(host, JSON.stringify({
+      type: "switch_destination",
+      destinationId: "chiangmai"
+    }));
+    expect(guest.sent.at(-1)).toMatchObject({
+      type: "destination_changed",
+      destinationId: "chiangmai",
+      byName: "Host"
+    });
+
+    // Toggle auto-show broadcasts and persists on room for late joiners
+    manager.handleMessage(host, JSON.stringify({ type: "toggle_auto_show", enabled: true }));
+    expect(guest.sent.at(-1)).toMatchObject({
+      type: "auto_show_changed",
+      enabled: true,
+      byName: "Host"
+    });
+
+    manager.handleMessage(lateJoiner, JSON.stringify({
+      type: "join_room",
+      code,
+      name: "Late"
+    }));
+    expect(lateJoiner.sent.at(-1)).toMatchObject({
+      type: "room_joined",
+      destinationId: "chiangmai",
+      autoShow: true
+    });
+
+    // Start countdown clamps seconds to 3..10
+    manager.handleMessage(host, JSON.stringify({
+      type: "start_countdown",
+      seconds: 25,
+      paletteId: "gold"
+    }));
+    expect(guest.sent.at(-1)).toMatchObject({
+      type: "countdown",
+      seconds: 10,
+      paletteId: "gold",
+      senderName: "Host"
+    });
+
+    manager.handleMessage(host, JSON.stringify({
+      type: "start_countdown",
+      seconds: 1,
+      paletteId: "rose"
+    }));
+    expect(guest.sent.at(-1)).toMatchObject({
+      type: "countdown",
+      seconds: 3,
+      paletteId: "rose"
+    });
+
+    // Text firework ignores empty and clamps length to 8
+    const prevGuestCount = guest.sent.length;
+    manager.handleMessage(host, JSON.stringify({ type: "launch_text_firework", text: "   " }));
+    expect(guest.sent.length).toBe(prevGuestCount);
+
+    manager.handleMessage(host, JSON.stringify({
+      type: "launch_text_firework",
+      text: "ABCDEFGHIJ",
+      xNorm: 0.99,
+      yNorm: 0.02,
+      paletteId: "emerald"
+    }));
+    expect(guest.sent.at(-1)).toMatchObject({
+      type: "text_firework",
+      text: "ABCDEFGH",
+      xNorm: 0.84,
+      yNorm: 0.14,
+      paletteId: "emerald",
+      senderName: "Host"
+    });
+
+    // Choreography validates presets
+    manager.handleMessage(host, JSON.stringify({
+      type: "launch_choreography",
+      preset: "hanabi",
+      paletteId: "mix"
+    }));
+    expect(guest.sent.at(-1)).toMatchObject({
+      type: "choreography",
+      preset: "hanabi",
+      paletteId: "mix",
+      senderName: "Host"
+    });
+
+    manager.handleMessage(host, JSON.stringify({
+      type: "launch_choreography",
+      preset: "unknown-preset",
+      paletteId: "rose"
+    }));
+    expect(guest.sent.at(-1)).toMatchObject({
+      type: "choreography",
+      preset: "romantic",
+      paletteId: "rose"
+    });
+  });
 });

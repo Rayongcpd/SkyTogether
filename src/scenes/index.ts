@@ -1,5 +1,7 @@
 import type { DestinationId, SceneModule } from "../types";
 import { RayongScene } from "./rayong";
+import { BangkokScene } from "./bangkok";
+import { ChiangMaiScene } from "./chiangmai";
 import { FujiScene } from "./fuji";
 import { ParisScene } from "./paris";
 import { SydneyScene } from "./sydney";
@@ -10,6 +12,8 @@ import { DubaiScene } from "./dubai";
 export function createSceneRegistry(): Record<DestinationId, SceneModule> {
   return {
     rayong: new RayongScene(),
+    bangkok: new BangkokScene(),
+    chiangmai: new ChiangMaiScene(),
     fuji: new FujiScene(),
     paris: new ParisScene(),
     sydney: new SydneyScene(),

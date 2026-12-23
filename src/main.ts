@@ -1,6 +1,7 @@
 import "./styles/main.css";
 import type {
   AppSettings,
+  ChoreographyPreset,
   DestinationId,
   FireworkShape,
   LanternTint,
@@ -95,8 +96,16 @@ let selectedPalette: PaletteId = "mix";
 let selectedLanternTint: LanternTint = "gold";
 let autoShowActive = false;
 let nextAutoAt = 0;
+let countdownActive = false;
+let countdownTimers: number[] = [];
 let soundEnabled = false;
 let hasInteracted = false;
+
+const CHOREOGRAPHY_LABELS: Record<ChoreographyPreset, string> = {
+  romantic: "โรแมนติก",
+  hanabi: "ฮานาบิ",
+  festival: "เฉลิมฉลอง"
+};
 
 // Smooth pointer parallax
 let targetParallaxX = 0;
@@ -204,6 +213,25 @@ const roomClient = new RoomClient({
     fireworks.launchGrandFinale(payload.paletteId);
     showToast(el, `${payload.senderName} เริ่มโชว์พลุชุดใหญ่!`);
   },
+  onAutoShow: (payload) => {
+    setAutoShow(payload.enabled, false, payload.byName);
+  },
+  onCountdown: (payload) => {
+    startCountdown(payload.seconds, payload.paletteId, false, payload.senderName);
+  },
+  onTextFirework: (payload) => {
+    fireworks.launchText(payload.text, {
+      x: payload.xNorm * width,
+      y: payload.yNorm * horizonY,
+      paletteId: payload.paletteId,
+      senderName: payload.senderName
+    });
+    showToast(el, `${payload.senderName} ยิงพลุตัวอักษร "${payload.text}"`);
+  },
+  onChoreography: (payload) => {
+    fireworks.launchChoreography(payload.preset, payload.paletteId);
+    showToast(el, `${payload.senderName} เริ่มชุดโชว์ "${CHOREOGRAPHY_LABELS[payload.preset]}"`);
+  },
   onLantern: (payload) => {
     const isSpecial = Boolean(roomClient.getState().isSpecial);
     lanterns.spawnWish(payload.text, payload.senderName, payload.tint, {
@@ -287,15 +315,117 @@ function triggerGrandFinale(): void {
   }
 }
 
-function toggleAutoShow(): void {
-  autoShowActive = !autoShowActive;
-  el.autoShowBtn.classList.toggle("active", autoShowActive);
-  if (autoShowActive) {
-    nextAutoAt = timeSec;
-    showToast(el, "เปิดโชว์พลุอัตโนมัติแล้ว");
-  } else {
-    showToast(el, "ปิดโชว์พลุอัตโนมัติแล้ว");
+function closeAllPopovers(): void {
+  el.lanternPopover.classList.remove("open");
+  el.settingsPopover.classList.remove("open");
+  el.showStudioPopover.classList.remove("open");
+}
+
+function clearCountdownTimers(): void {
+  for (const t of countdownTimers) window.clearTimeout(t);
+  countdownTimers = [];
+}
+
+function startCountdown(seconds = 5, paletteId: string = selectedPalette, broadcast = true, initiatorName = ""): void {
+  if (countdownActive) {
+    if (broadcast) showToast(el, "กำลังนับถอยหลังอยู่แล้ว");
+    return;
   }
+
+  const safeSec = clamp(Math.round(seconds), 3, 10);
+  countdownActive = true;
+  clearCountdownTimers();
+  closeAllPopovers();
+
+  if (broadcast && roomClient.getState().code) {
+    roomClient.sendCountdown(safeSec, paletteId);
+  }
+
+  el.countdownCaption.textContent = initiatorName
+    ? `${initiatorName} เริ่มนับถอยหลัง!`
+    : "เตรียมชมพลุชุดใหญ่พร้อมกัน";
+  el.countdownOverlay.classList.add("active");
+
+  const showValue = (label: string) => {
+    el.countdownNumber.textContent = label;
+    el.countdownNumber.classList.remove("pop");
+    // Force reflow so keyframe replays crisply on each tick
+    void el.countdownNumber.offsetWidth;
+    el.countdownNumber.classList.add("pop");
+  };
+
+  for (let i = 0; i < safeSec; i++) {
+    const remaining = safeSec - i;
+    const tId = window.setTimeout(() => {
+      showValue(String(remaining));
+      audio.playCountdownTick(false);
+    }, i * 1000);
+    countdownTimers.push(tId);
+  }
+
+  const finaleId = window.setTimeout(() => {
+    showValue("🎆");
+    el.countdownCaption.textContent = "เริ่มโชว์พลุชุดใหญ่!";
+    audio.playCountdownTick(true);
+    // Launch locally only so peers don't re-broadcast duplicate finales
+    fireworks.launchGrandFinale(paletteId);
+  }, safeSec * 1000);
+  countdownTimers.push(finaleId);
+
+  const hideId = window.setTimeout(() => {
+    el.countdownOverlay.classList.remove("active");
+    countdownActive = false;
+    clearCountdownTimers();
+  }, safeSec * 1000 + 1150);
+  countdownTimers.push(hideId);
+}
+
+function setAutoShow(enabled: boolean, broadcast = true, byName?: string): void {
+  autoShowActive = enabled;
+  el.autoShowBtn.classList.toggle("active", autoShowActive);
+  nextAutoAt = timeSec;
+
+  if (broadcast && roomClient.getState().code) {
+    roomClient.sendAutoShow(enabled);
+  }
+
+  if (enabled) {
+    showToast(el, byName ? `${byName} เปิดโชว์พลุอัตโนมัติ` : "เปิดโชว์พลุอัตโนมัติแล้ว");
+  } else {
+    showToast(el, byName ? `${byName} ปิดโชว์พลุอัตโนมัติ` : "ปิดโชว์พลุอัตโนมัติแล้ว");
+  }
+}
+
+function toggleAutoShow(): void {
+  setAutoShow(!autoShowActive, true);
+}
+
+function handleSendTextFirework(): void {
+  const raw = el.textFireworkInput.value.trim().slice(0, 8);
+  if (!raw) {
+    showToast(el, "พิมพ์ข้อความสั้นๆ ก่อนยิงพลุนะ");
+    return;
+  }
+  const result = fireworks.launchText(raw, { paletteId: selectedPalette });
+  if (!result) {
+    showToast(el, "ไม่สามารถสร้างพลุจากข้อความนี้ได้");
+    return;
+  }
+  if (roomClient.getState().code) {
+    roomClient.sendTextFirework(result.text, result.xNorm, result.yNorm, result.paletteId);
+  }
+  el.textFireworkInput.value = "";
+  el.showStudioPopover.classList.remove("open");
+  showToast(el, `ยิงพลุตัวอักษร "${result.text}" แล้ว ✨`);
+}
+
+function triggerChoreography(preset: ChoreographyPreset): void {
+  fireworks.launchChoreography(preset, selectedPalette);
+  if (roomClient.getState().code) {
+    roomClient.sendChoreography(preset, selectedPalette);
+  }
+  el.showStudioPopover.classList.remove("open");
+  showToast(el, `เริ่มชุดโชว์ "${CHOREOGRAPHY_LABELS[preset]}" แล้ว ✨`);
 }
 
 function toggleSound(): void {
@@ -365,8 +495,23 @@ function renderFrame(nowMs: number): void {
     fireworks.update(dt);
 
     if (autoShowActive && timeSec >= nextAutoAt) {
-      fireworks.launch({ paletteId: selectedPalette, type: selectedShape });
-      nextAutoAt = timeSec + rand(1.05, 2.25);
+      if (roomClient.isAutoShowDriver()) {
+        const shapeToUse: FireworkShape =
+          selectedShape === "random"
+            ? pick(["chrysanthemum", "willow", "peony", "double", "palm", "crossette", "kamuro", "ring", "heart"])
+            : selectedShape;
+        const paletteToUse = selectedPalette === "mix" ? pick(SOLID_PALETTES).id : selectedPalette;
+        const launched = fireworks.launch({
+          x: rand(width * 0.14, width * 0.86),
+          y: rand(height * 0.12, horizonY * 0.50),
+          type: shapeToUse,
+          paletteId: paletteToUse
+        });
+        if (roomClient.getState().code) {
+          roomClient.sendFirework(launched.xNorm, launched.yNorm, launched.shape, launched.paletteId);
+        }
+      }
+      nextAutoAt = timeSec + rand(1.15, 2.30);
     }
 
     const sc: SceneContext = {
@@ -522,14 +667,14 @@ document.addEventListener("visibilitychange", () => {
 
 // Top HUD & Popovers
 el.autoShowBtn.addEventListener("click", toggleAutoShow);
+el.countdownBtn.addEventListener("click", () => startCountdown(5, selectedPalette, true));
 el.finaleBtn.addEventListener("click", triggerGrandFinale);
 el.soundBtn.addEventListener("click", toggleSound);
 el.snapshotBtn.addEventListener("click", captureSnapshot);
 
 el.cinemaBtn.addEventListener("click", () => {
   el.stage.classList.add("cinema-hidden");
-  el.lanternPopover.classList.remove("open");
-  el.settingsPopover.classList.remove("open");
+  closeAllPopovers();
 });
 
 el.cinemaRestoreBtn.addEventListener("click", () => {
@@ -537,12 +682,47 @@ el.cinemaRestoreBtn.addEventListener("click", () => {
 });
 
 el.lanternBtn.addEventListener("click", () => {
-  el.settingsPopover.classList.remove("open");
-  el.lanternPopover.classList.toggle("open");
-  if (el.lanternPopover.classList.contains("open")) el.lanternInput.focus();
+  const willOpen = !el.lanternPopover.classList.contains("open");
+  closeAllPopovers();
+  if (willOpen) {
+    el.lanternPopover.classList.add("open");
+    el.lanternInput.focus();
+  }
 });
 
 el.closeLanternBtn.addEventListener("click", () => el.lanternPopover.classList.remove("open"));
+
+el.showStudioBtn.addEventListener("click", () => {
+  const willOpen = !el.showStudioPopover.classList.contains("open");
+  closeAllPopovers();
+  if (willOpen) {
+    el.showStudioPopover.classList.add("open");
+    el.textFireworkInput.focus();
+  }
+});
+
+el.closeShowStudioBtn.addEventListener("click", () => el.showStudioPopover.classList.remove("open"));
+
+el.textFireworkChips.querySelectorAll<HTMLButtonElement>(".chip-btn").forEach((chip) => {
+  chip.addEventListener("click", () => {
+    el.textFireworkInput.value = chip.dataset.text || "";
+    el.textFireworkInput.focus();
+  });
+});
+
+el.sendTextFireworkBtn.addEventListener("click", handleSendTextFirework);
+el.textFireworkInput.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") handleSendTextFirework();
+});
+
+el.choreographyGroup.querySelectorAll<HTMLButtonElement>(".preset-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const preset = (btn.dataset.preset as ChoreographyPreset) || "romantic";
+    triggerChoreography(preset);
+  });
+});
+
+el.studioCountdownBtn.addEventListener("click", () => startCountdown(5, selectedPalette, true));
 
 el.quickWishChips.querySelectorAll<HTMLButtonElement>(".chip-btn").forEach((chip) => {
   chip.addEventListener("click", () => {
@@ -591,8 +771,9 @@ el.clearLanternsBtn.addEventListener("click", () => {
 
 // Settings popover
 el.settingsBtn.addEventListener("click", () => {
-  el.lanternPopover.classList.remove("open");
-  el.settingsPopover.classList.toggle("open");
+  const willOpen = !el.settingsPopover.classList.contains("open");
+  closeAllPopovers();
+  if (willOpen) el.settingsPopover.classList.add("open");
 });
 el.closeSettingsBtn.addEventListener("click", () => el.settingsPopover.classList.remove("open"));
 
@@ -639,8 +820,7 @@ el.reactionBar.querySelectorAll<HTMLButtonElement>(".react-btn").forEach((btn) =
 
 // Room Modal
 el.watchTogetherBtn.addEventListener("click", () => {
-  el.lanternPopover.classList.remove("open");
-  el.settingsPopover.classList.remove("open");
+  closeAllPopovers();
   syncRoomUI(el, roomClient.getState());
   el.roomModal.classList.add("open");
 });
@@ -729,14 +909,13 @@ window.addEventListener("keydown", (e) => {
   const target = e.target as HTMLElement | null;
   if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) {
     if (e.key === "Escape") {
-      el.lanternPopover.classList.remove("open");
-      el.settingsPopover.classList.remove("open");
+      closeAllPopovers();
       el.roomModal.classList.remove("open");
     }
     return;
   }
 
-  if (e.key >= "1" && e.key <= "7") {
+  if (e.key >= "1" && e.key <= "9") {
     const dest = DESTINATIONS[Number(e.key) - 1];
     if (dest) switchDestination(dest.id, true);
     return;
@@ -750,6 +929,18 @@ window.addEventListener("keydown", (e) => {
     case "g":
       triggerGrandFinale();
       break;
+    case "c":
+      startCountdown(5, selectedPalette, true);
+      break;
+    case "t": {
+      const willOpen = !el.showStudioPopover.classList.contains("open");
+      closeAllPopovers();
+      if (willOpen) {
+        el.showStudioPopover.classList.add("open");
+        el.textFireworkInput.focus();
+      }
+      break;
+    }
     case "a":
       toggleAutoShow();
       break;
@@ -761,17 +952,19 @@ window.addEventListener("keydown", (e) => {
       break;
     case "h":
       el.stage.classList.toggle("cinema-hidden");
-      el.lanternPopover.classList.remove("open");
-      el.settingsPopover.classList.remove("open");
+      closeAllPopovers();
       break;
-    case "l":
-      el.settingsPopover.classList.remove("open");
-      el.lanternPopover.classList.toggle("open");
-      if (el.lanternPopover.classList.contains("open")) el.lanternInput.focus();
+    case "l": {
+      const willOpen = !el.lanternPopover.classList.contains("open");
+      closeAllPopovers();
+      if (willOpen) {
+        el.lanternPopover.classList.add("open");
+        el.lanternInput.focus();
+      }
       break;
+    }
     case "escape":
-      el.lanternPopover.classList.remove("open");
-      el.settingsPopover.classList.remove("open");
+      closeAllPopovers();
       el.roomModal.classList.remove("open");
       break;
   }

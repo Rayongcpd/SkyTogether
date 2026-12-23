@@ -26,6 +26,7 @@ export interface HudElements {
   shapeGroup: HTMLElement;
   colorGroup: HTMLElement;
   autoShowBtn: HTMLButtonElement;
+  countdownBtn: HTMLButtonElement;
   finaleBtn: HTMLButtonElement;
   reactionBar: HTMLElement;
   watchTogetherBtn: HTMLButtonElement;
@@ -41,6 +42,17 @@ export interface HudElements {
   savedLanternsTitle: HTMLElement;
   savedLanternsList: HTMLElement;
   clearLanternsBtn: HTMLButtonElement;
+  showStudioBtn: HTMLButtonElement;
+  showStudioPopover: HTMLElement;
+  closeShowStudioBtn: HTMLButtonElement;
+  textFireworkChips: HTMLElement;
+  textFireworkInput: HTMLInputElement;
+  sendTextFireworkBtn: HTMLButtonElement;
+  choreographyGroup: HTMLElement;
+  studioCountdownBtn: HTMLButtonElement;
+  countdownOverlay: HTMLElement;
+  countdownNumber: HTMLElement;
+  countdownCaption: HTMLElement;
   snapshotBtn: HTMLButtonElement;
   soundBtn: HTMLButtonElement;
   soundIconOff: SVGElement;
@@ -99,6 +111,7 @@ export function getHudElements(): HudElements {
     shapeGroup: byId("shapeGroup"),
     colorGroup: byId("colorGroup"),
     autoShowBtn: byId("autoShowBtn"),
+    countdownBtn: byId("countdownBtn"),
     finaleBtn: byId("finaleBtn"),
     reactionBar: byId("reactionBar"),
     watchTogetherBtn: byId("watchTogetherBtn"),
@@ -114,6 +127,17 @@ export function getHudElements(): HudElements {
     savedLanternsTitle: byId("savedLanternsTitle"),
     savedLanternsList: byId("savedLanternsList"),
     clearLanternsBtn: byId("clearLanternsBtn"),
+    showStudioBtn: byId("showStudioBtn"),
+    showStudioPopover: byId("showStudioPopover"),
+    closeShowStudioBtn: byId("closeShowStudioBtn"),
+    textFireworkChips: byId("textFireworkChips"),
+    textFireworkInput: byId("textFireworkInput"),
+    sendTextFireworkBtn: byId("sendTextFireworkBtn"),
+    choreographyGroup: byId("choreographyGroup"),
+    studioCountdownBtn: byId("studioCountdownBtn"),
+    countdownOverlay: byId("countdownOverlay"),
+    countdownNumber: byId("countdownNumber"),
+    countdownCaption: byId("countdownCaption"),
     snapshotBtn: byId("snapshotBtn"),
     soundBtn: byId("soundBtn"),
     soundIconOff: byId("soundIconOff"),

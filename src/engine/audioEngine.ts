@@ -319,4 +319,49 @@ export class AudioEngine {
       src.stop(t + 0.056);
     }
   }
+
+  playCountdownTick(isFinal = false): void {
+    if (!this.enabled) return;
+    const ac = this.ensureContext();
+    if (!ac || !this.masterGain) return;
+    const now = ac.currentTime;
+
+    if (!isFinal) {
+      const freqs = [
+        { f: 523.25, type: "sine" as OscillatorType, gain: 0.14 },
+        { f: 1046.5, type: "triangle" as OscillatorType, gain: 0.045 }
+      ];
+      for (const spec of freqs) {
+        const osc = ac.createOscillator();
+        const g = ac.createGain();
+        osc.type = spec.type;
+        osc.frequency.setValueAtTime(spec.f, now);
+        g.gain.setValueAtTime(0.0001, now);
+        g.gain.linearRampToValueAtTime(spec.gain, now + 0.012);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + 0.28);
+        osc.connect(g);
+        g.connect(this.masterGain);
+        osc.start(now);
+        osc.stop(now + 0.31);
+      }
+      return;
+    }
+
+    // Uplifting C-major chord chime for countdown 0 / Grand Finale
+    const chord = [523.25, 659.25, 783.99, 1046.5];
+    chord.forEach((freq, idx) => {
+      const osc = ac.createOscillator();
+      const g = ac.createGain();
+      osc.type = idx === 3 ? "triangle" : "sine";
+      osc.frequency.setValueAtTime(freq, now);
+      const peak = idx === 0 ? 0.12 : 0.085;
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.linearRampToValueAtTime(peak, now + 0.018);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.68);
+      osc.connect(g);
+      g.connect(this.masterGain!);
+      osc.start(now);
+      osc.stop(now + 0.72);
+    });
+  }
 }
