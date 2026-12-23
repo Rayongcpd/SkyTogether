@@ -15,7 +15,7 @@ export type DestinationId =
 
 export type MusicTrackId = "lofi" | "musicbox" | "ambient" | "custom";
 
-export type ChoreographyPreset = "romantic" | "hanabi" | "festival";
+export type ChoreographyPreset = "romantic" | "hanabi" | "festival" | "shark";
 
 export type FireworkShape =
   | "random"
@@ -25,6 +25,7 @@ export type FireworkShape =
   | "double"
   | "ring"
   | "heart"
+  | "shark"
   | "palm"
   | "crossette"
   | "kamuro";
@@ -43,7 +44,7 @@ export type QualityLevel = "low" | "medium" | "high";
 
 export type AmbientSoundKind = "ocean" | "lake" | "harbor" | "river";
 
-export type LanternTint = "gold" | "rose" | "jade";
+export type LanternTint = "gold" | "rose" | "jade" | "shark";
 
 export interface SavedLantern {
   id: string;
@@ -170,4 +171,5 @@ export interface AppSettings {
   parallax: boolean;
   screenShake: boolean;
   webgl: boolean;
+  sharkBuddy: boolean;
 }

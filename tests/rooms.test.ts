@@ -405,4 +405,59 @@ describe("Watch Together room manager", () => {
       senderName: "Alice"
     });
   });
+
+  it("supports shark lantern tint, shark choreography preset, and shark reactions", () => {
+    const manager = createRoomManager({ specialRoomCode: "SHARK1", cleanupGraceMs: 0 });
+    const host = makeFakeSocket();
+    const guest = makeFakeSocket();
+
+    manager.handleMessage(host, JSON.stringify({
+      type: "join_room",
+      code: "SHARK1",
+      name: "Fin",
+      destinationId: "rayong"
+    }));
+    manager.handleMessage(guest, JSON.stringify({
+      type: "join_room",
+      code: "SHARK1",
+      name: "Bubbles",
+      destinationId: "rayong"
+    }));
+
+    // Shark wish lantern tint preserved
+    manager.handleMessage(host, JSON.stringify({
+      type: "send_lantern",
+      text: "ง่ำๆ ฉลามชอบพลุ",
+      tint: "shark"
+    }));
+    expect(guest.sent.at(-1)).toMatchObject({
+      type: "lantern",
+      tint: "shark",
+      text: "ง่ำๆ ฉลามชอบพลุ"
+    });
+
+    // Shark choreography preset accepted
+    manager.handleMessage(host, JSON.stringify({
+      type: "launch_choreography",
+      preset: "shark",
+      paletteId: "sapphire"
+    }));
+    expect(guest.sent.at(-1)).toMatchObject({
+      type: "choreography",
+      preset: "shark",
+      paletteId: "sapphire"
+    });
+
+    // Shark reaction string (>8 chars) preserved
+    manager.handleMessage(host, JSON.stringify({
+      type: "send_reaction",
+      emoji: "shark:heart",
+      xNorm: 0.45
+    }));
+    expect(guest.sent.at(-1)).toMatchObject({
+      type: "reaction",
+      emoji: "shark:heart",
+      xNorm: 0.45
+    });
+  });
 });

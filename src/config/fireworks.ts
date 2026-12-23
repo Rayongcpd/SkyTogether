@@ -10,7 +10,8 @@ export const SHAPES: readonly ShapeConfig[] = [
   { id: "crossette", label: "ครอสเซ็ต" },
   { id: "kamuro", label: "ม่านทอง" },
   { id: "ring", label: "วงแหวน" },
-  { id: "heart", label: "หัวใจ" }
+  { id: "heart", label: "หัวใจ" },
+  { id: "shark", label: "ฉลาม 🦈" }
 ];
 
 export const PALETTES: readonly PaletteConfig[] = [

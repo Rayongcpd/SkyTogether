@@ -6,7 +6,7 @@ import { createSupabaseStore } from "./supabaseStore.mjs";
 
 const MAX_SAVED_LANTERNS = 30;
 const ROOM_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-const VALID_TINTS = new Set(["gold", "rose", "jade"]);
+const VALID_TINTS = new Set(["gold", "rose", "jade", "shark"]);
 const VALID_DESTINATIONS = new Set([
   "rayong",
   "bangkok",
@@ -22,7 +22,7 @@ const VALID_DESTINATIONS = new Set([
   "hongkong",
   "iceland"
 ]);
-const VALID_CHOREOGRAPHIES = new Set(["romantic", "hanabi", "festival"]);
+const VALID_CHOREOGRAPHIES = new Set(["romantic", "hanabi", "festival", "shark"]);
 
 function sanitizeName(raw) {
   const cleaned = String(raw ?? "").trim().slice(0, 18);
@@ -627,7 +627,7 @@ export function createRoomManager(options = {}) {
         break;
       }
       case "send_reaction": {
-        const emoji = String(msg.emoji ?? "").trim().slice(0, 8);
+        const emoji = String(msg.emoji ?? "").trim().slice(0, 16);
         if (!emoji) return;
         broadcast(
           room,

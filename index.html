@@ -108,6 +108,7 @@
         <button type="button" class="tint-dot active" data-tint="gold" style="background:linear-gradient(135deg,#ffc864,#ff9438);" title="ทองอุ่น"></button>
         <button type="button" class="tint-dot" data-tint="rose" style="background:linear-gradient(135deg,#ff94b2,#e65a82);" title="โรสโกลด์"></button>
         <button type="button" class="tint-dot" data-tint="jade" style="background:linear-gradient(135deg,#5cf5be,#28b88a);" title="หยกมรกต"></button>
+        <button type="button" class="tint-dot shark-tint" data-tint="shark" title="น้องฉลาม 🦈">🦈</button>
       </div>
       <input type="text" id="lanternInput" class="glass-input" maxlength="48" placeholder="พิมพ์ข้อความสั้นๆ ที่อยากฝากฟ้า..." />
       <button type="button" class="btn-gold" id="sendLanternBtn">ปล่อยโคมลอย</button>
@@ -149,6 +150,7 @@
           <button type="button" class="preset-btn" data-preset="romantic">โรแมนติก</button>
           <button type="button" class="preset-btn" data-preset="hanabi">ฮานาบิ</button>
           <button type="button" class="preset-btn" data-preset="festival">เฉลิมฉลอง</button>
+          <button type="button" class="preset-btn" data-preset="shark">น้องฉลาม 🦈</button>
         </div>
       </div>
 
@@ -188,6 +190,10 @@
         <span>แรงสั่นเมื่อพลุลูกใหญ่แตก</span>
         <button type="button" class="toggle-btn" id="toggleShake" aria-label="เปิดปิดแรงสั่น"></button>
       </div>
+      <div class="setting-row">
+        <span>น้องฉลามดูพลุ 🦈</span>
+        <button type="button" class="toggle-btn active" id="toggleSharkBuddy" aria-label="เปิดปิดน้องฉลามดูพลุ"></button>
+      </div>
       <div class="shortcuts-grid">
         <span class="kbd">1 - 9</span><span>สลับ 9 แลนด์มาร์กแรก</span>
         <span class="kbd">Space</span><span>จุดพลุสุ่ม</span>
@@ -196,6 +202,7 @@
         <span class="kbd">T</span><span>พลุตัวอักษร &amp; ชุดโชว์</span>
         <span class="kbd">W</span><span>แชทกระซิบแบบลอยจางๆ</span>
         <span class="kbd">B</span><span>เพลง &amp; พลุตามจังหวะ</span>
+        <span class="kbd">K</span><span>เปิด/ปิดน้องฉลามดูพลุ</span>
         <span class="kbd">A</span><span>เปิด/ปิดโชว์อัตโนมัติ</span>
         <span class="kbd">M</span><span>เปิด/ปิดเสียง</span>
         <span class="kbd">L</span><span>ปล่อยโคมข้อความ</span>
@@ -275,6 +282,9 @@
           <button type="button" class="react-btn" data-emoji="✨" title="ส่งประกาย">✨</button>
           <button type="button" class="react-btn" data-emoji="👏" title="ปรบมือ">👏</button>
           <button type="button" class="react-btn" data-emoji="🎆" title="ว้าว!">🎆</button>
+          <button type="button" class="react-btn" data-emoji="shark:heart" title="ส่งน้องฉลามกอดหัวใจ">🦈❤️</button>
+          <button type="button" class="react-btn" data-emoji="shark:cheer" title="ส่งน้องฉลามเชียร์พลุ">🦈✨</button>
+          <button type="button" class="react-btn" data-emoji="shark:happy" title="ส่งน้องฉลามดีใจ">🦈</button>
         </div>
       </div>
 

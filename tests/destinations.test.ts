@@ -25,7 +25,8 @@ describe("destinations & fireworks config", () => {
   });
 
   it("includes expanded realistic firework shapes and palettes", () => {
-    expect(SHAPES.length).toBeGreaterThanOrEqual(9);
+    expect(SHAPES.length).toBeGreaterThanOrEqual(10);
+    expect(SHAPES.some((s) => s.id === "shark")).toBe(true);
     expect(PALETTES.some((p) => p.id === "mix")).toBe(true);
     expect(SOLID_PALETTES.length).toBe(PALETTES.length - 1);
 

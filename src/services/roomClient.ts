@@ -62,7 +62,7 @@ function loadCachedLanterns(code: string): SavedLantern[] {
         typeof item.text === "string" &&
         typeof item.senderName === "string" &&
         typeof item.createdAt === "number" &&
-        ["gold", "rose", "jade"].includes(item.tint)
+        ["gold", "rose", "jade", "shark"].includes(item.tint)
     );
   } catch {
     return [];
@@ -335,7 +335,7 @@ export class RoomClient {
       case "choreography": {
         const rawPreset = String(msg.preset ?? "romantic");
         const preset: ChoreographyPreset =
-          rawPreset === "hanabi" || rawPreset === "festival" ? rawPreset : "romantic";
+          rawPreset === "hanabi" || rawPreset === "festival" || rawPreset === "shark" ? rawPreset : "romantic";
         this.cb.onChoreography({
           preset,
           paletteId: String(msg.paletteId ?? "mix"),
@@ -356,7 +356,7 @@ export class RoomClient {
         this.cb.onLantern({
           id: typeof msg.id === "string" ? msg.id : undefined,
           text: String(msg.text ?? ""),
-          tint: (["gold", "rose", "jade"].includes(String(msg.tint)) ? msg.tint : "gold") as LanternTint,
+          tint: (["gold", "rose", "jade", "shark"].includes(String(msg.tint)) ? msg.tint : "gold") as LanternTint,
           senderName: String(msg.senderName ?? "เพื่อน"),
           createdAt: Number(msg.createdAt ?? Date.now())
         });
@@ -482,7 +482,7 @@ export class RoomClient {
       } else if (msg.type === "launch_choreography") {
         const rawPreset = String(msg.preset ?? "romantic");
         const preset: ChoreographyPreset =
-          rawPreset === "hanabi" || rawPreset === "festival" ? rawPreset : "romantic";
+          rawPreset === "hanabi" || rawPreset === "festival" || rawPreset === "shark" ? rawPreset : "romantic";
         this.cb.onChoreography({
           preset,
           paletteId: String(msg.paletteId ?? "mix"),
@@ -491,7 +491,7 @@ export class RoomClient {
       } else if (msg.type === "lantern") {
         this.cb.onLantern({
           text: String(msg.text ?? ""),
-          tint: (["gold", "rose", "jade"].includes(String(msg.tint)) ? msg.tint : "gold") as LanternTint,
+          tint: (["gold", "rose", "jade", "shark"].includes(String(msg.tint)) ? msg.tint : "gold") as LanternTint,
           senderName: String(msg.senderName ?? "เพื่อน")
         });
       } else if (msg.type === "reaction") {

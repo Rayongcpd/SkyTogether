@@ -8,6 +8,7 @@ import type {
 } from "../types";
 import { resolvePalette, SOLID_PALETTES } from "../config/fireworks";
 import { clamp, pick, rand } from "./noise";
+import { drawCuteShark, type SharkPose } from "./sharkRenderer";
 
 export interface GpuRocket {
   x: number;
@@ -136,7 +137,8 @@ const CONCRETE_SHAPES: readonly Exclude<FireworkShape, "random">[] = [
   "crossette",
   "kamuro",
   "ring",
-  "heart"
+  "heart",
+  "shark"
 ];
 
 export class FireworksEngine {
@@ -197,8 +199,9 @@ export class FireworksEngine {
     if (r < 0.70) return "palm";
     if (r < 0.80) return "crossette";
     if (r < 0.88) return "kamuro";
-    if (r < 0.94) return "ring";
-    return "heart";
+    if (r < 0.92) return "ring";
+    if (r < 0.96) return "heart";
+    return "shark";
   }
 
   launch(options: LaunchOptions = {}): {
@@ -471,6 +474,22 @@ export class FireworksEngine {
       ];
     }
 
+    if (preset === "shark") {
+      shots = [
+        { delay: 0, nx: 0.32, ny: 0.30, type: "shark", pal: "sapphire" },
+        { delay: 220, nx: 0.68, ny: 0.30, type: "shark", pal: "rose" },
+        { delay: 1450, nx: 0.50, ny: 0.24, type: "heart", pal: "rose" },
+        { delay: 2450, nx: 0.22, ny: 0.34, type: "ring", pal: "sapphire" },
+        { delay: 2680, nx: 0.78, ny: 0.34, type: "ring", pal: "gold" },
+        { delay: 3900, nx: 0.24, ny: 0.26, type: "shark", pal: "sapphire" },
+        { delay: 4100, nx: 0.50, ny: 0.22, type: "shark", pal: "silver" },
+        { delay: 4300, nx: 0.76, ny: 0.26, type: "shark", pal: "rose" },
+        { delay: 5850, nx: 0.28, ny: 0.23, type: "kamuro", pal: "sapphire" },
+        { delay: 6050, nx: 0.50, ny: 0.18, type: "kamuro", pal: "silver" },
+        { delay: 6250, nx: 0.72, ny: 0.23, type: "kamuro", pal: "sapphire" }
+      ];
+    }
+
     for (const s of shots) {
       this.schedule(s.delay, () => {
         this.launch({
@@ -638,6 +657,121 @@ export class FireworksEngine {
           kind: "chrysanthemum"
         });
       }
+    } else if (r.type === "shark") {
+      // Sample a charming chubby shark silhouette in star particles
+      const yaw = rand(-0.22, 0.22);
+      const cy = Math.cos(yaw);
+      const sy = Math.sin(yaw);
+      const scale = baseSpeed * 0.044;
+      const D = 3.4;
+      const silverPal: SolidPaletteConfig =
+        SOLID_PALETTES.find((p) => p.id === "silver") ?? r.palette;
+
+      const emit = (px: number, py: number, pal: SolidPaletteConfig, size = rand(1.7, 2.35)) => {
+        pushP({
+          x: r.x,
+          y: r.y,
+          z: 0,
+          vx: px * scale * cy * D + rand(-4, 4),
+          vy: py * scale * D + rand(-4, 4),
+          vz: px * scale * sy * D,
+          drag: D,
+          gravity: 15,
+          life: rand(2.2, 2.75),
+          size,
+          palette: pal,
+          kind: "text"
+        });
+      };
+
+      const sampleCurve = (
+        pts: Array<[number, number]>,
+        steps: number,
+        pal: SolidPaletteConfig,
+        size?: number
+      ) => {
+        for (let i = 0; i <= steps; i++) {
+          const f = (i / steps) * (pts.length - 1);
+          const idx = Math.min(pts.length - 2, Math.floor(f));
+          const t = f - idx;
+          const x = pts[idx][0] + (pts[idx + 1][0] - pts[idx][0]) * t;
+          const y = pts[idx][1] + (pts[idx + 1][1] - pts[idx][1]) * t;
+          emit(x, y, pal, size);
+        }
+      };
+
+      // Chubby body dome & rounded bottom outline
+      const bodySteps = Math.round(38 * dens);
+      for (let i = 0; i < bodySteps; i++) {
+        const a = (Math.PI * 2 * i) / bodySteps;
+        const bx = Math.sin(a) * 14.5;
+        const by = -Math.cos(a) * (a > Math.PI * 0.5 && a < Math.PI * 1.5 ? 15.5 : 18.0);
+        emit(bx, by, r.palette);
+      }
+
+      // Dorsal fin on upper right
+      sampleCurve(
+        [
+          [6, -15],
+          [16, -24],
+          [19, -12],
+          [14, -4]
+        ],
+        Math.max(7, Math.round(9 * dens)),
+        r.palette
+      );
+
+      // Side stubby flippers
+      sampleCurve(
+        [
+          [-14, 1],
+          [-21, 5],
+          [-14, 9]
+        ],
+        4,
+        r.palette
+      );
+      sampleCurve(
+        [
+          [14, 1],
+          [21, 5],
+          [14, 9]
+        ],
+        4,
+        r.palette
+      );
+
+      // Tail fin tip behind lower right
+      sampleCurve(
+        [
+          [12, 10],
+          [24, 6],
+          [19, 16]
+        ],
+        5,
+        r.palette
+      );
+
+      // White belly inner curve
+      const bellySteps = Math.round(14 * dens);
+      for (let i = 0; i <= bellySteps; i++) {
+        const a = (i / bellySteps) * Math.PI;
+        emit(Math.cos(a) * 9.5, 4 + Math.sin(a) * 9.5, silverPal, rand(1.6, 2.2));
+      }
+
+      // Two cute twinkling eyes + tiny happy smile
+      emit(-5.5, -6.5, silverPal, 2.6);
+      emit(5.5, -6.5, silverPal, 2.6);
+      sampleCurve(
+        [
+          [-4, -2],
+          [0, 0.5],
+          [4, -2]
+        ],
+        4,
+        silverPal,
+        1.9
+      );
     } else if (r.type === "ring") {
       const count = Math.round(54 * dens);
       const pitch = rand(0.55, 0.92);
@@ -1102,9 +1236,16 @@ export class FireworksEngine {
       const x = rx.x + Math.sin(timeSec * 2.5 + rx.phase) * 16;
       ctx.save();
       ctx.globalAlpha = clamp(a, 0, 1);
-      ctx.font = "28px sans-serif";
-      ctx.textAlign = "center";
-      ctx.fillText(rx.emoji, x, rx.y);
+      if (rx.emoji.startsWith("shark:")) {
+        const suffix = rx.emoji.slice(6);
+        const pose: SharkPose =
+          suffix === "heart" ? "heart" : suffix === "cheer" ? "cheer" : "happy";
+        drawCuteShark(ctx, x, rx.y - 6, 0.72, pose, timeSec);
+      } else {
+        ctx.font = "28px sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText(rx.emoji, x, rx.y);
+      }
       if (rx.senderName) {
         ctx.font = '400 11px "Sarabun", "Noto Sans Thai", sans-serif';
         ctx.fillStyle = "#fff4d8";

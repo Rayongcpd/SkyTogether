@@ -18,6 +18,7 @@ import { MusicEngine } from "./engine/musicEngine";
 import { SkyRenderer } from "./engine/skyRenderer";
 import { FireworksEngine } from "./engine/fireworksEngine";
 import { LanternsEngine } from "./engine/lanternsEngine";
+import { SharkBuddyEngine } from "./engine/sharkBuddy";
 import { WaterRenderer } from "./engine/waterRenderer";
 import { WebGLEngine } from "./engine/webgl/webglEngine";
 import { createSceneRegistry } from "./scenes";
@@ -56,6 +57,7 @@ const music = new MusicEngine(() => audio.ensureReady());
 const sky = new SkyRenderer();
 const water = new WaterRenderer();
 const lanterns = new LanternsEngine();
+const sharkBuddy = new SharkBuddyEngine();
 const scenes = createSceneRegistry();
 const fireworks = new FireworksEngine({
   onLaunch: (xNorm) => audio.playLaunch(xNorm),
@@ -70,7 +72,8 @@ let settings: AppSettings = {
   ambience: true,
   parallax: true,
   screenShake: false,
-  webgl: true
+  webgl: true,
+  sharkBuddy: true
 };
 
 // Restore saved user settings safely
@@ -85,6 +88,7 @@ try {
     if (typeof parsed.parallax === "boolean") settings.parallax = parsed.parallax;
     if (typeof parsed.screenShake === "boolean") settings.screenShake = parsed.screenShake;
     if (typeof parsed.webgl === "boolean") settings.webgl = parsed.webgl;
+    if (typeof parsed.sharkBuddy === "boolean") settings.sharkBuddy = parsed.sharkBuddy;
   }
 } catch {
   // Ignore storage restrictions
@@ -147,7 +151,8 @@ let hasInteracted = false;
 const CHOREOGRAPHY_LABELS: Record<ChoreographyPreset, string> = {
   romantic: "โรแมนติก",
   hanabi: "ฮานาบิ",
-  festival: "เฉลิมฉลอง"
+  festival: "เฉลิมฉลอง",
+  shark: "น้องฉลาม"
 };
 
 // Smooth pointer parallax
@@ -215,6 +220,7 @@ function rebuildAll(force = false): void {
   sky.init(width, height, horizonY, settings.quality);
   water.init(width, horizonY, settings.quality);
   lanterns.init(width, horizonY);
+  sharkBuddy.init(width, height, horizonY);
   fireworks.configure(width, height, horizonY, settings.quality);
 
   // Initialize currently active scene immediately; others on switch
@@ -265,6 +271,7 @@ const roomClient = new RoomClient({
   },
   onFinale: (payload) => {
     fireworks.launchGrandFinale(payload.paletteId);
+    sharkBuddy.reactToFinale();
     showToast(el, `${payload.senderName} เริ่มโชว์พลุชุดใหญ่!`);
   },
   onAutoShow: (payload) => {
@@ -319,6 +326,11 @@ const roomClient = new RoomClient({
   },
   onReaction: (payload) => {
     fireworks.spawnReaction(payload.emoji, payload.senderName, payload.xNorm);
+    if (payload.emoji === "❤️" || payload.emoji === "shark:heart") {
+      sharkBuddy.reactToHeart();
+    } else if (payload.emoji === "shark:cheer") {
+      sharkBuddy.reactToFinale();
+    }
   },
   onWhisper: (payload) => {
     spawnWhisperBubble(el, payload.text, payload.senderName, false);
@@ -369,6 +381,11 @@ function launchAt(x: number, y: number): void {
   const paletteToUse = selectedPalette === "mix" ? pick(SOLID_PALETTES).id : selectedPalette;
 
   const launched = fireworks.launch({ x, y, type: shapeToUse, paletteId: paletteToUse });
+  if (shapeToUse === "heart" || shapeToUse === "shark") {
+    sharkBuddy.reactToHeart();
+  } else {
+    sharkBuddy.reactToFirework(x, y);
+  }
   if (roomClient.getState().code) {
     roomClient.sendFirework(launched.xNorm, launched.yNorm, launched.shape, launched.paletteId);
   }
@@ -376,6 +393,7 @@ function launchAt(x: number, y: number): void {
 
 function triggerGrandFinale(): void {
   fireworks.launchGrandFinale(selectedPalette);
+  sharkBuddy.reactToFinale();
   if (roomClient.getState().code) {
     roomClient.sendFinale(selectedPalette);
   }
@@ -599,6 +617,9 @@ function renderFrame(nowMs: number): void {
     sky.update(dt, timeSec, width, horizonY, dest);
     lanterns.update(dt);
     fireworks.update(dt);
+    if (settings.sharkBuddy) {
+      sharkBuddy.update(dt, timeSec);
+    }
 
     // Music beat detection & mini spectrum visualizer
     const beat = music.update(dt);
@@ -733,6 +754,9 @@ function renderFrame(nowMs: number): void {
       overlayCtx.clearRect(0, 0, width, height);
       overlayCtx.save();
       overlayCtx.translate(sx, sy);
+      if (settings.sharkBuddy) {
+        sharkBuddy.draw(overlayCtx, timeSec);
+      }
       lanterns.drawWishes(overlayCtx, timeSec);
       fireworks.drawOverlays(overlayCtx, timeSec);
       overlayCtx.restore();
@@ -811,6 +835,9 @@ function renderFrame(nowMs: number): void {
       if (scene.drawForeground) {
         scene.drawForeground(sc);
       }
+      if (settings.sharkBuddy) {
+        sharkBuddy.draw(canvasCtx, timeSec);
+      }
 
       canvasCtx.restore();
     }
@@ -869,11 +896,18 @@ window.setInterval(() => {
 
 // Pointer fireworks & drag salvo (supports both Canvas 2D and WebGL canvas)
 function handleCanvasPointerDown(e: PointerEvent): void {
-  isPointerDown = true;
   const target = e.currentTarget as HTMLCanvasElement;
   const rect = target.getBoundingClientRect();
   const x = e.clientX - rect.left;
-  const y = Math.min(e.clientY - rect.top, horizonY * 0.72);
+  const rawY = e.clientY - rect.top;
+
+  // Allow tapping / petting the interactive Shark Buddy without firing a firework
+  if (settings.sharkBuddy && sharkBuddy.handleTap(x, rawY)) {
+    return;
+  }
+
+  isPointerDown = true;
+  const y = Math.min(rawY, horizonY * 0.72);
   launchAt(x, y);
   lastDragLaunchMs = performance.now();
 }
@@ -1144,6 +1178,15 @@ el.toggleShake.addEventListener("click", () => {
   syncSettingsUI(el, settings);
 });
 
+function toggleSharkBuddy(): void {
+  settings.sharkBuddy = !settings.sharkBuddy;
+  saveSettings();
+  syncSettingsUI(el, settings);
+  showToast(el, settings.sharkBuddy ? "เรียกน้องฉลามมาดูพลุด้วยกันแล้ว 🦈" : "ซ่อนน้องฉลามชั่วคราว");
+}
+
+el.toggleSharkBuddy.addEventListener("click", toggleSharkBuddy);
+
 // Reactions in room
 el.reactionBar.querySelectorAll<HTMLButtonElement>(".react-btn").forEach((btn) => {
   btn.addEventListener("click", () => {
@@ -1151,6 +1194,11 @@ el.reactionBar.querySelectorAll<HTMLButtonElement>(".react-btn").forEach((btn) =
     const name = el.displayNameInput.value.trim() || "ฉัน";
     const xNorm = rand(0.18, 0.82);
     fireworks.spawnReaction(emoji, name, xNorm);
+    if (emoji === "❤️" || emoji === "shark:heart") {
+      sharkBuddy.reactToHeart();
+    } else if (emoji === "shark:cheer") {
+      sharkBuddy.reactToFinale();
+    }
     roomClient.sendReaction(emoji, xNorm);
   });
 });
@@ -1290,6 +1338,9 @@ window.addEventListener("keydown", (e) => {
       }
       break;
     }
+    case "k":
+      toggleSharkBuddy();
+      break;
     case "a":
       toggleAutoShow();
       break;

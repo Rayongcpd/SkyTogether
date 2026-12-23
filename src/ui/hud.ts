@@ -85,6 +85,7 @@ export interface HudElements {
   toggleAmbience: HTMLButtonElement;
   toggleParallax: HTMLButtonElement;
   toggleShake: HTMLButtonElement;
+  toggleSharkBuddy: HTMLButtonElement;
   cinemaBtn: HTMLButtonElement;
   cinemaRestoreBtn: HTMLButtonElement;
   roomModal: HTMLElement;
@@ -191,6 +192,7 @@ export function getHudElements(): HudElements {
     toggleAmbience: byId("toggleAmbience"),
     toggleParallax: byId("toggleParallax"),
     toggleShake: byId("toggleShake"),
+    toggleSharkBuddy: byId("toggleSharkBuddy"),
     cinemaBtn: byId("cinemaBtn"),
     cinemaRestoreBtn: byId("cinemaRestoreBtn"),
     roomModal: byId("roomModal"),
@@ -315,6 +317,7 @@ export function syncSettingsUI(el: HudElements, settings: AppSettings): void {
   el.toggleAmbience.classList.toggle("active", settings.ambience);
   el.toggleParallax.classList.toggle("active", settings.parallax);
   el.toggleShake.classList.toggle("active", settings.screenShake);
+  el.toggleSharkBuddy.classList.toggle("active", settings.sharkBuddy);
 }
 
 export function syncRoomUI(el: HudElements, room: RoomState): void {

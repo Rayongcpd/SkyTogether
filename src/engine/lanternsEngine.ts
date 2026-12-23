@@ -46,6 +46,13 @@ const TINT_STYLES: Record<LanternTint, { outer: string; paperTop: string; paperB
     paperBot: "#e0fff5",
     border: "rgba(128, 246, 206, 0.46)",
     glowRgb: "86, 238, 186"
+  },
+  shark: {
+    outer: "rgba(116, 188, 255, 0.28)",
+    paperTop: "#6f93bf",
+    paperBot: "#e6f3ff",
+    border: "rgba(164, 218, 255, 0.56)",
+    glowRgb: "126, 198, 255"
   }
 };
 
@@ -235,47 +242,100 @@ export class LanternsEngine {
       ctx.arc(0, 2, 52, 0, Math.PI * 2);
       ctx.fill();
 
-      // Rice-paper Yi Peng curved body
+      // Rice-paper Yi Peng curved body (or adorable glowing shark lantern)
       const swayRot = Math.cos(timeSec * 0.72 + wl.phase) * 0.08;
       ctx.save();
       ctx.rotate(swayRot);
 
-      const bodyGrad = ctx.createLinearGradient(0, -16, 0, 12);
-      bodyGrad.addColorStop(0.0, style.paperTop);
-      bodyGrad.addColorStop(0.62, style.paperBot);
-      bodyGrad.addColorStop(1.0, "#fffef6");
+      if (wl.tint === "shark") {
+        // Dorsal fin
+        ctx.fillStyle = "#6c8fb8";
+        ctx.beginPath();
+        ctx.moveTo(5, -10);
+        ctx.quadraticCurveTo(16, -21, 18, -8);
+        ctx.quadraticCurveTo(16, -2, 11, 2);
+        ctx.closePath();
+        ctx.fill();
 
-      ctx.fillStyle = bodyGrad;
-      ctx.beginPath();
-      ctx.moveTo(-7, -14);
-      ctx.quadraticCurveTo(0, -19, 7, -14);
-      ctx.bezierCurveTo(13, -7, 12, 3, 7, 11);
-      ctx.lineTo(-7, 11);
-      ctx.bezierCurveTo(-12, 3, -13, -7, -7, -14);
-      ctx.closePath();
-      ctx.fill();
+        // Tiny side flippers
+        ctx.beginPath();
+        ctx.ellipse(-13, 3, 5, 3, -0.45, 0, Math.PI * 2);
+        ctx.ellipse(13, 3, 5, 3, 0.45, 0, Math.PI * 2);
+        ctx.fill();
 
-      // Subtle paper vertical ribs
-      ctx.strokeStyle = "rgba(180, 96, 22, 0.22)";
-      ctx.lineWidth = 0.8;
-      ctx.beginPath();
-      ctx.moveTo(-3.5, -15);
-      ctx.quadraticCurveTo(-5, -2, -3.5, 11);
-      ctx.moveTo(3.5, -15);
-      ctx.quadraticCurveTo(5, -2, 3.5, 11);
-      ctx.stroke();
+        // Chubby glowing blue-grey lantern body
+        const sharkGrad = ctx.createLinearGradient(0, -16, 0, 12);
+        sharkGrad.addColorStop(0.0, style.paperTop);
+        sharkGrad.addColorStop(0.58, style.paperBot);
+        sharkGrad.addColorStop(1.0, "#ffffff");
+        ctx.fillStyle = sharkGrad;
+        ctx.beginPath();
+        ctx.moveTo(0, -16);
+        ctx.bezierCurveTo(12, -16, 15, -4, 13, 8);
+        ctx.bezierCurveTo(12, 13, 6, 14, 0, 14);
+        ctx.bezierCurveTo(-6, 14, -12, 13, -13, 8);
+        ctx.bezierCurveTo(-15, -4, -12, -16, 0, -16);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = "rgba(182, 224, 255, 0.65)";
+        ctx.lineWidth = 1;
+        ctx.stroke();
 
-      // Bamboo bottom rim & glowing candle core
-      ctx.strokeStyle = "rgba(64, 34, 14, 0.75)";
-      ctx.lineWidth = 1.4;
-      ctx.beginPath();
-      ctx.ellipse(0, 11, 7, 2.2, 0, 0, Math.PI * 2);
-      ctx.stroke();
+        // Soft glowing belly core
+        ctx.fillStyle = `rgba(255, 255, 255, ${(0.72 * flick).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.ellipse(0, 6, 7.5, 6.5, 0, 0, Math.PI * 2);
+        ctx.fill();
 
-      ctx.fillStyle = "#ffffff";
-      ctx.beginPath();
-      ctx.arc(0, 6.5, 2.8 * flick, 0, Math.PI * 2);
-      ctx.fill();
+        // Cute dot eyes & rosy cheeks
+        ctx.fillStyle = "#283446";
+        ctx.beginPath();
+        ctx.arc(-5, -5, 1.4, 0, Math.PI * 2);
+        ctx.arc(5, -5, 1.4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "rgba(255, 148, 178, 0.72)";
+        ctx.beginPath();
+        ctx.ellipse(-8.5, -2.2, 2.1, 1.2, 0, 0, Math.PI * 2);
+        ctx.ellipse(8.5, -2.2, 2.1, 1.2, 0, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        const bodyGrad = ctx.createLinearGradient(0, -16, 0, 12);
+        bodyGrad.addColorStop(0.0, style.paperTop);
+        bodyGrad.addColorStop(0.62, style.paperBot);
+        bodyGrad.addColorStop(1.0, "#fffef6");
+
+        ctx.fillStyle = bodyGrad;
+        ctx.beginPath();
+        ctx.moveTo(-7, -14);
+        ctx.quadraticCurveTo(0, -19, 7, -14);
+        ctx.bezierCurveTo(13, -7, 12, 3, 7, 11);
+        ctx.lineTo(-7, 11);
+        ctx.bezierCurveTo(-12, 3, -13, -7, -7, -14);
+        ctx.closePath();
+        ctx.fill();
+
+        // Subtle paper vertical ribs
+        ctx.strokeStyle = "rgba(180, 96, 22, 0.22)";
+        ctx.lineWidth = 0.8;
+        ctx.beginPath();
+        ctx.moveTo(-3.5, -15);
+        ctx.quadraticCurveTo(-5, -2, -3.5, 11);
+        ctx.moveTo(3.5, -15);
+        ctx.quadraticCurveTo(5, -2, 3.5, 11);
+        ctx.stroke();
+
+        // Bamboo bottom rim & glowing candle core
+        ctx.strokeStyle = "rgba(64, 34, 14, 0.75)";
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.ellipse(0, 11, 7, 2.2, 0, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.fillStyle = "#ffffff";
+        ctx.beginPath();
+        ctx.arc(0, 6.5, 2.8 * flick, 0, Math.PI * 2);
+        ctx.fill();
+      }
 
       ctx.restore();
 
