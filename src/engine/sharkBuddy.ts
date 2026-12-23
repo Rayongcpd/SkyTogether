@@ -71,9 +71,9 @@ export class SharkBuddyEngine {
     const isMobile = width < 640;
     this.scale = isMobile ? 0.90 : 1.12;
 
-    // Position gracefully in foreground water well above the bottom dock
+    // Position gracefully in foreground water well above the slim single-row bottom dock
     const waterSpace = height - horizonY;
-    const dockSafeBottom = height - (isMobile ? 152 : 148);
+    const dockSafeBottom = height - (isMobile ? 104 : 104);
     this.baseY = clamp(horizonY + waterSpace * 0.40, horizonY + 34, dockSafeBottom);
     this.x = clamp(this.x, width * 0.16, width * 0.84) || width * 0.24;
     if (this.x <= 10 || !Number.isFinite(this.x)) this.x = width * 0.24;

@@ -273,32 +273,59 @@
     <!-- Subtle Tap Hint -->
     <div class="tap-hint" id="tapHint">คลิกหรือลากบนท้องฟ้าเพื่อจุดพลุเป็นชุด</div>
 
-    <!-- Bottom Dock -->
+    <!-- Bottom Dock Pop-up Trays -->
+    <div class="dock-tray glass" id="destPopover" role="menu" aria-label="เลือกแลนด์มาร์ก">
+      <div class="dock-tray-title">เลือกแลนด์มาร์ก (13 แห่ง)</div>
+      <div class="dest-grid" id="destRow"></div>
+    </div>
+
+    <div class="dock-tray glass" id="fireworkPopover" role="menu" aria-label="เลือกรูปทรงและโทนสีพลุ">
+      <div class="dock-tray-section">
+        <div class="dock-tray-title">รูปทรงพลุ</div>
+        <div class="shape-wrap" id="shapeGroup"></div>
+      </div>
+      <div class="dock-tray-section">
+        <div class="dock-tray-title">โทนสีพลุ</div>
+        <div class="color-wrap" id="colorGroup"></div>
+      </div>
+    </div>
+
+    <div class="dock-tray reaction-tray glass" id="reactionPopover" role="menu" aria-label="ส่งรีแอ็กชัน">
+      <div class="reaction-bar" id="reactionBar">
+        <button type="button" class="react-btn" data-emoji="❤️" title="ส่งหัวใจ">❤️</button>
+        <button type="button" class="react-btn" data-emoji="✨" title="ส่งประกาย">✨</button>
+        <button type="button" class="react-btn" data-emoji="👏" title="ปรบมือ">👏</button>
+        <button type="button" class="react-btn" data-emoji="🎆" title="ว้าว!">🎆</button>
+        <button type="button" class="react-btn" data-emoji="shark:heart" title="ส่งน้องฉลามงับน้องแมวน้ำ">🦈🦭</button>
+        <button type="button" class="react-btn" data-emoji="shark:cheer" title="ส่งน้องฉลามเชียร์พลุ">🦈✨</button>
+        <button type="button" class="react-btn" data-emoji="shark:happy" title="ส่งน้องฉลามดีใจ">🦈</button>
+      </div>
+    </div>
+
+    <!-- Bottom Dock (Compact Single-Row Pill) -->
     <section class="bottom-dock glass" aria-label="แถบควบคุมวิวและพลุ">
-      <div class="dock-row">
-        <div class="control-group" id="destRow"></div>
-        <div class="reaction-bar" id="reactionBar">
-          <button type="button" class="react-btn" data-emoji="❤️" title="ส่งหัวใจ">❤️</button>
-          <button type="button" class="react-btn" data-emoji="✨" title="ส่งประกาย">✨</button>
-          <button type="button" class="react-btn" data-emoji="👏" title="ปรบมือ">👏</button>
-          <button type="button" class="react-btn" data-emoji="🎆" title="ว้าว!">🎆</button>
-          <button type="button" class="react-btn" data-emoji="shark:heart" title="ส่งน้องฉลามงับน้องแมวน้ำ">🦈🦭</button>
-          <button type="button" class="react-btn" data-emoji="shark:cheer" title="ส่งน้องฉลามเชียร์พลุ">🦈✨</button>
-          <button type="button" class="react-btn" data-emoji="shark:happy" title="ส่งน้องฉลามดีใจ">🦈</button>
-        </div>
-      </div>
+      <button type="button" class="dock-picker-btn" id="destPickerBtn" title="เลือกแลนด์มาร์ก">
+        <span class="picker-pin" aria-hidden="true">📍</span>
+        <span id="destPickerLabel">ระยอง</span>
+        <span class="picker-caret" aria-hidden="true">▾</span>
+      </button>
 
-      <div class="dock-divider"></div>
+      <button type="button" class="dock-picker-btn" id="fireworkPickerBtn" title="เลือกรูปทรงและโทนสีพลุ">
+        <span class="picker-swatch" id="fireworkPickerSwatch" aria-hidden="true"></span>
+        <span id="fireworkPickerLabel">สุ่ม</span>
+        <span class="picker-caret" aria-hidden="true">▾</span>
+      </button>
 
-      <div class="controls-row">
-        <div class="control-group" id="shapeGroup"></div>
-        <div class="control-group" id="colorGroup"></div>
-        <div class="control-group">
-          <button type="button" class="action-pill" id="autoShowBtn">โชว์อัตโนมัติ</button>
-          <button type="button" class="action-pill" id="countdownBtn" title="เริ่มนับถอยหลัง 5 วินาทีพร้อมเพื่อน (C)">นับถอยหลัง</button>
-          <button type="button" class="action-pill" id="finaleBtn">จุดชุดใหญ่</button>
-        </div>
-      </div>
+      <span class="dock-sep" aria-hidden="true"></span>
+
+      <button type="button" class="action-pill" id="autoShowBtn">โชว์อัตโนมัติ</button>
+      <button type="button" class="action-pill" id="countdownBtn" title="เริ่มนับถอยหลัง 5 วินาทีพร้อมเพื่อน (C)">นับถอยหลัง</button>
+      <button type="button" class="action-pill primary-finale" id="finaleBtn">จุดชุดใหญ่</button>
+
+      <button type="button" class="dock-picker-btn reaction-picker" id="reactionPickerBtn" title="ส่งรีแอ็กชันในห้อง">
+        <span>❤️</span>
+        <span class="picker-caret" aria-hidden="true">▾</span>
+      </button>
     </section>
 
     <!-- Watch Together Modal -->

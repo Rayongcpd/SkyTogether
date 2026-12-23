@@ -548,35 +548,183 @@ input:focus-visible {
   color: var(--text-main);
 }
 
-/* Bottom Dock */
+/* Bottom Dock — Compact Single-Row Floating Pill */
 .bottom-dock {
   position: absolute;
   bottom: max(16px, env(safe-area-inset-bottom));
   left: 50%;
   transform: translateX(-50%);
   z-index: 20;
-  width: min(1140px, calc(100vw - 24px));
-  padding: 10px 14px;
-  border-radius: 22px;
+  width: fit-content;
+  max-width: calc(100vw - 20px);
+  padding: 7px 10px;
+  border-radius: 999px;
   display: flex;
-  flex-direction: column;
-  gap: 8px;
-  transition: opacity 0.35s ease, transform 0.35s ease;
-}
-
-.dock-row {
-  display: flex;
+  flex-direction: row;
   align-items: center;
   gap: 6px;
   overflow-x: auto;
   scrollbar-width: none;
   -ms-overflow-style: none;
-  padding-bottom: 1px;
+  transition: opacity 0.35s ease, transform 0.35s ease;
 }
 
-.dock-row::-webkit-scrollbar,
-.controls-row::-webkit-scrollbar {
+.bottom-dock::-webkit-scrollbar {
   display: none;
+}
+
+.dock-picker-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-main);
+  font-family: var(--sans-font);
+  font-size: 12.5px;
+  font-weight: 500;
+  padding: 6px 12px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: all 0.18s ease;
+}
+
+.dock-picker-btn:hover,
+.dock-picker-btn.open {
+  background: rgba(255, 200, 100, 0.20);
+  border-color: rgba(255, 224, 150, 0.62);
+  color: var(--gold-soft);
+}
+
+.picker-pin {
+  font-size: 12px;
+  line-height: 1;
+}
+
+.picker-swatch {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(255, 255, 255, 0.65);
+  box-shadow: 0 0 8px rgba(255, 255, 255, 0.32);
+  flex-shrink: 0;
+  background: conic-gradient(#ffc864, #ff6b8a, #3df2b0, #5fb8ff, #c084fc, #ff4f5e, #ffc864);
+}
+
+.picker-caret {
+  font-size: 10px;
+  opacity: 0.72;
+  transition: transform 0.18s ease;
+}
+
+.dock-picker-btn.open .picker-caret {
+  transform: rotate(180deg);
+}
+
+.dock-sep {
+  width: 1px;
+  height: 20px;
+  background: rgba(255, 228, 168, 0.18);
+  flex-shrink: 0;
+  margin: 0 2px;
+}
+
+.action-pill.primary-finale {
+  background: linear-gradient(135deg, rgba(255, 202, 98, 0.28), rgba(216, 144, 46, 0.32));
+  border-color: rgba(255, 224, 150, 0.62);
+  color: var(--gold-soft);
+  box-shadow: 0 0 12px rgba(255, 196, 84, 0.18);
+}
+
+.action-pill.primary-finale:hover {
+  background: linear-gradient(135deg, rgba(255, 202, 98, 0.42), rgba(216, 144, 46, 0.46));
+}
+
+.reaction-picker {
+  display: none;
+  padding: 6px 10px;
+}
+
+.reaction-picker.visible {
+  display: inline-flex;
+}
+
+/* Floating Pop-up Trays anchored directly above the compact dock */
+.dock-tray {
+  position: absolute;
+  bottom: calc(74px + env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%) translateY(10px);
+  z-index: 24;
+  width: min(470px, calc(100vw - 24px));
+  padding: 13px 15px;
+  border-radius: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+
+.dock-tray.open {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateX(-50%) translateY(0);
+}
+
+.cinema-hidden .dock-tray {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.dock-tray-section {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.dock-tray-title {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-dim);
+  letter-spacing: 0.02em;
+}
+
+.dest-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+  gap: 6px;
+}
+
+.shape-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.color-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.dock-tray.reaction-tray {
+  width: fit-content;
+  max-width: calc(100vw - 24px);
+  padding: 7px 10px;
+  border-radius: 999px;
+}
+
+.dock-row,
+.controls-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .dest-pill {
@@ -702,16 +850,11 @@ input:focus-visible {
   color: #bfffdf;
 }
 
-/* Reaction bar shown in live rooms */
+/* Reaction bar inside floating reaction tray */
 .reaction-bar {
-  display: none;
-  align-items: center;
-  gap: 4px;
-  margin-left: auto;
-}
-
-.reaction-bar.visible {
   display: inline-flex;
+  align-items: center;
+  gap: 5px;
 }
 
 .react-btn {
@@ -736,7 +879,7 @@ input:focus-visible {
 /* Tap Hint */
 .tap-hint {
   position: absolute;
-  bottom: 138px;
+  bottom: calc(84px + env(safe-area-inset-bottom));
   left: 50%;
   transform: translateX(-50%);
   z-index: 12;
@@ -1161,7 +1304,7 @@ input:focus-visible {
 /* Ephemeral Whisper Floating Stream */
 .whisper-stream {
   position: absolute;
-  bottom: calc(134px + env(safe-area-inset-bottom));
+  bottom: calc(82px + env(safe-area-inset-bottom));
   left: max(20px, env(safe-area-inset-left));
   z-index: 15;
   display: flex;
@@ -1216,7 +1359,7 @@ input:focus-visible {
 /* Compact Whisper Input Bar */
 .whisper-bar {
   position: absolute;
-  bottom: calc(120px + env(safe-area-inset-bottom));
+  bottom: calc(74px + env(safe-area-inset-bottom));
   left: 50%;
   transform: translateX(-50%) translateY(10px);
   z-index: 25;
@@ -1392,12 +1535,28 @@ input:focus-visible {
 
   .bottom-dock {
     bottom: max(10px, env(safe-area-inset-bottom));
-    padding: 8px 10px;
-    border-radius: 18px;
+    padding: 6px 8px;
+    border-radius: 999px;
+    gap: 4px;
+  }
+
+  .dock-picker-btn,
+  .action-pill {
+    font-size: 11.5px;
+    padding: 5px 9px;
+  }
+
+  .dock-tray {
+    bottom: calc(64px + env(safe-area-inset-bottom));
+    padding: 11px 12px;
+  }
+
+  .dest-grid {
+    grid-template-columns: repeat(3, 1fr);
   }
 
   .tap-hint {
-    bottom: calc(128px + env(safe-area-inset-bottom));
+    bottom: calc(74px + env(safe-area-inset-bottom));
     font-size: 12px;
   }
 }

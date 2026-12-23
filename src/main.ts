@@ -405,6 +405,12 @@ function closeAllPopovers(): void {
   el.showStudioPopover.classList.remove("open");
   el.musicPopover.classList.remove("open");
   el.whisperBar.classList.remove("open");
+  el.destPopover.classList.remove("open");
+  el.destPickerBtn.classList.remove("open");
+  el.fireworkPopover.classList.remove("open");
+  el.fireworkPickerBtn.classList.remove("open");
+  el.reactionPopover.classList.remove("open");
+  el.reactionPickerBtn.classList.remove("open");
 }
 
 function clearCountdownTimers(): void {
@@ -851,7 +857,11 @@ function renderFrame(nowMs: number): void {
 // ============================================================================
 buildDockControls(
   el,
-  (id) => switchDestination(id, true),
+  (id) => {
+    switchDestination(id, true);
+    el.destPopover.classList.remove("open");
+    el.destPickerBtn.classList.remove("open");
+  },
   (shape) => {
     selectedShape = shape;
     syncDockActiveStates(el, currentDestId, selectedShape, selectedPalette);
@@ -861,6 +871,19 @@ buildDockControls(
     syncDockActiveStates(el, currentDestId, selectedShape, selectedPalette);
   }
 );
+
+function toggleDockTray(btn: HTMLButtonElement, tray: HTMLElement): void {
+  const willOpen = !tray.classList.contains("open");
+  closeAllPopovers();
+  if (willOpen) {
+    tray.classList.add("open");
+    btn.classList.add("open");
+  }
+}
+
+el.destPickerBtn.addEventListener("click", () => toggleDockTray(el.destPickerBtn, el.destPopover));
+el.fireworkPickerBtn.addEventListener("click", () => toggleDockTray(el.fireworkPickerBtn, el.fireworkPopover));
+el.reactionPickerBtn.addEventListener("click", () => toggleDockTray(el.reactionPickerBtn, el.reactionPopover));
 
 syncDockActiveStates(el, currentDestId, selectedShape, selectedPalette);
 syncSettingsUI(el, settings);
@@ -900,6 +923,15 @@ function handleCanvasPointerDown(e: PointerEvent): void {
   const rect = target.getBoundingClientRect();
   const x = e.clientX - rect.left;
   const rawY = e.clientY - rect.top;
+
+  // Close open dock trays cleanly when clicking on the sky/water
+  if (
+    el.destPopover.classList.contains("open") ||
+    el.fireworkPopover.classList.contains("open") ||
+    el.reactionPopover.classList.contains("open")
+  ) {
+    closeAllPopovers();
+  }
 
   // Allow tapping / petting the interactive Shark Buddy without firing a firework
   if (settings.sharkBuddy && sharkBuddy.handleTap(x, rawY)) {

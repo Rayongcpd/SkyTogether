@@ -25,12 +25,21 @@ export interface HudElements {
   tapHint: HTMLElement;
   toastStack: HTMLElement;
   destRow: HTMLElement;
+  destPickerBtn: HTMLButtonElement;
+  destPickerLabel: HTMLElement;
+  destPopover: HTMLElement;
   shapeGroup: HTMLElement;
   colorGroup: HTMLElement;
+  fireworkPickerBtn: HTMLButtonElement;
+  fireworkPickerLabel: HTMLElement;
+  fireworkPickerSwatch: HTMLElement;
+  fireworkPopover: HTMLElement;
   autoShowBtn: HTMLButtonElement;
   countdownBtn: HTMLButtonElement;
   finaleBtn: HTMLButtonElement;
   reactionBar: HTMLElement;
+  reactionPickerBtn: HTMLButtonElement;
+  reactionPopover: HTMLElement;
   watchTogetherBtn: HTMLButtonElement;
   watchTogetherLabel: HTMLElement;
   lanternBtn: HTMLButtonElement;
@@ -132,12 +141,21 @@ export function getHudElements(): HudElements {
     tapHint: byId("tapHint"),
     toastStack: byId("toastStack"),
     destRow: byId("destRow"),
+    destPickerBtn: byId("destPickerBtn"),
+    destPickerLabel: byId("destPickerLabel"),
+    destPopover: byId("destPopover"),
     shapeGroup: byId("shapeGroup"),
     colorGroup: byId("colorGroup"),
+    fireworkPickerBtn: byId("fireworkPickerBtn"),
+    fireworkPickerLabel: byId("fireworkPickerLabel"),
+    fireworkPickerSwatch: byId("fireworkPickerSwatch"),
+    fireworkPopover: byId("fireworkPopover"),
     autoShowBtn: byId("autoShowBtn"),
     countdownBtn: byId("countdownBtn"),
     finaleBtn: byId("finaleBtn"),
     reactionBar: byId("reactionBar"),
+    reactionPickerBtn: byId("reactionPickerBtn"),
+    reactionPopover: byId("reactionPopover"),
     watchTogetherBtn: byId("watchTogetherBtn"),
     watchTogetherLabel: byId("watchTogetherLabel"),
     lanternBtn: byId("lanternBtn"),
@@ -307,6 +325,15 @@ export function syncDockActiveStates(
   el.colorGroup.querySelectorAll<HTMLButtonElement>(".color-dot").forEach((b) => {
     b.classList.toggle("active", b.dataset.id === palette);
   });
+
+  // Update compact single-row picker summaries
+  el.destPickerLabel.textContent = getDestination(destId).shortTh;
+  const shapeCfg = SHAPES.find((s) => s.id === shape);
+  el.fireworkPickerLabel.textContent = shapeCfg?.label ?? "สุ่ม";
+  const palCfg = PALETTES.find((p) => p.id === palette);
+  if (palCfg) {
+    el.fireworkPickerSwatch.style.background = palCfg.swatch;
+  }
 }
 
 export function syncSettingsUI(el: HudElements, settings: AppSettings): void {
@@ -324,7 +351,11 @@ export function syncRoomUI(el: HudElements, room: RoomState): void {
   const inRoom = Boolean(room.code);
   el.watchTogetherBtn.classList.toggle("live-room", inRoom);
   el.statusDot.classList.toggle("live", inRoom);
-  el.reactionBar.classList.toggle("visible", inRoom);
+  el.reactionPickerBtn.classList.toggle("visible", inRoom);
+  if (!inRoom) {
+    el.reactionPopover.classList.remove("open");
+    el.reactionPickerBtn.classList.remove("open");
+  }
 
   if (inRoom && room.code) {
     el.watchTogetherLabel.textContent = room.isSpecial
