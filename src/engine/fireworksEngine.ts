@@ -114,8 +114,9 @@ interface FloatingReaction {
 
 export interface AudioCallbacks {
   onLaunch: (xNorm: number) => void;
-  onBurst: (xNorm: number, intensity: number) => void;
+  onBurst: (xNorm: number, intensity: number, yNorm?: number) => void;
   onCrackle: (xNorm: number) => void;
+  onFinaleComplete?: () => void;
 }
 
 export interface LaunchOptions {
@@ -509,6 +510,10 @@ export class FireworksEngine {
         });
       });
     }
+
+    this.schedule(4100, () => {
+      this.audio.onFinaleComplete?.();
+    });
   }
 
   spawnReaction(emoji: string, senderName: string, xNorm?: number): void {
@@ -551,7 +556,8 @@ export class FireworksEngine {
       radius: clamp(this.width * 0.34, 220, 480)
     });
 
-    this.audio.onBurst(clamp(r.x / this.width, 0, 1), isGrand ? 1.0 : 0.72);
+    const yNorm = clamp(r.y / Math.max(1, this.horizonY), 0, 1);
+    this.audio.onBurst(clamp(r.x / this.width, 0, 1), isGrand ? 1.0 : 0.72, yNorm);
 
     if (r.senderName) {
       this.labels.push({

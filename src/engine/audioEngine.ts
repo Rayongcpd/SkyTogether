@@ -17,6 +17,13 @@ export class AudioEngine {
 
   private enabled = false;
   private ambienceEnabled = true;
+  private lastChimeMs = 0;
+
+  ensureReady(): { ctx: AudioContext; masterGain: GainNode } | null {
+    const ac = this.ensureContext();
+    if (!ac || !this.masterGain) return null;
+    return { ctx: ac, masterGain: this.masterGain };
+  }
 
   private ensureContext(): AudioContext | null {
     if (!this.ctx) {
@@ -238,11 +245,11 @@ export class AudioEngine {
     src.stop(now + 0.44);
   }
 
-  playBurst(xNorm = 0.5, intensity = 0.8): void {
+  playBurst(xNorm = 0.5, intensity = 0.8, delaySec = 0.18): void {
     if (!this.enabled) return;
     const ac = this.ensureContext();
     if (!ac || !this.noiseBuffer) return;
-    const now = ac.currentTime + 0.04; // subtle acoustic delay feel
+    const now = ac.currentTime + clamp(delaySec, 0.04, 0.35);
     const out = this.createPanner(ac, xNorm);
 
     // Sub-bass boom
@@ -363,5 +370,119 @@ export class AudioEngine {
       osc.start(now);
       osc.stop(now + 0.72);
     });
+  }
+
+  /** Classic Westminster Quarters melody + deep resonant Big Ben bell strike (E3). */
+  playBigBenChime(): void {
+    if (!this.enabled) return;
+    const nowMs = Date.now();
+    if (nowMs - this.lastChimeMs < 7500) return;
+    this.lastChimeMs = nowMs;
+
+    const ac = this.ensureContext();
+    if (!ac || !this.masterGain) return;
+    const base = ac.currentTime + 0.05;
+
+    const playBell = (freq: number, start: number, duration: number, gainAmt: number) => {
+      const partials = [
+        { ratio: 1.0, amp: 1.0, decay: 1.0 },
+        { ratio: 2.0, amp: 0.42, decay: 0.72 },
+        { ratio: 2.76, amp: 0.24, decay: 0.48 },
+        { ratio: 4.07, amp: 0.11, decay: 0.34 }
+      ];
+      for (const p of partials) {
+        const osc = ac.createOscillator();
+        const g = ac.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(freq * p.ratio, start);
+        g.gain.setValueAtTime(0.0001, start);
+        g.gain.linearRampToValueAtTime(gainAmt * p.amp, start + 0.014);
+        g.gain.exponentialRampToValueAtTime(0.0001, start + duration * p.decay);
+        osc.connect(g);
+        g.connect(this.masterGain!);
+        osc.start(start);
+        osc.stop(start + duration * p.decay + 0.05);
+      }
+    };
+
+    // Westminster Quarters: E4, G#4, F#4, B3 | E4, F#4, G#4, E4
+    const melody = [
+      { f: 329.63, t: 0.0 },
+      { f: 415.30, t: 0.48 },
+      { f: 369.99, t: 0.96 },
+      { f: 246.94, t: 1.44 },
+      { f: 329.63, t: 2.38 },
+      { f: 369.99, t: 2.86 },
+      { f: 415.30, t: 3.34 },
+      { f: 329.63, t: 3.82 }
+    ];
+    for (const note of melody) {
+      playBell(note.f, base + note.t, 1.5, 0.055);
+    }
+
+    // Deep resonant E3 Big Ben bell strike
+    playBell(164.81, base + 4.88, 3.6, 0.11);
+  }
+
+  /** Warm outdoor crowd applause + gentle distant awe/cheer bed after Grand Finale. */
+  playFinaleApplause(): void {
+    if (!this.enabled) return;
+    const ac = this.ensureContext();
+    if (!ac || !this.noiseBuffer || !this.pinkBuffer || !this.masterGain) return;
+    const now = ac.currentTime;
+
+    // 1. Soft randomized claps spread across stereo field (~4.2s)
+    const clapCount = 54;
+    for (let i = 0; i < clapCount; i++) {
+      const tNorm = Math.random();
+      const offset = tNorm * 4.2;
+      const env = Math.sin(clamp(tNorm, 0, 1) * Math.PI);
+      const t = now + offset;
+      const out = this.createPanner(ac, Math.random());
+
+      const src = ac.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const bp = ac.createBiquadFilter();
+      bp.type = "bandpass";
+      bp.frequency.value = 850 + Math.random() * 1550;
+      bp.Q.value = 1.6 + Math.random() * 1.4;
+
+      const g = ac.createGain();
+      const peak = (0.018 + Math.random() * 0.026) * (0.35 + env * 0.65);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(peak, t + 0.006);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.05 + Math.random() * 0.045);
+
+      src.connect(bp);
+      bp.connect(g);
+      g.connect(out);
+      src.start(t, Math.random() * 0.8, 0.12);
+    }
+
+    // 2. Soft dual-bandpass pink-noise swell for warm distant "oooh / cheer"
+    for (const freq of [420, 820]) {
+      const cheer = ac.createBufferSource();
+      cheer.buffer = this.pinkBuffer;
+      cheer.loop = true;
+
+      const bp = ac.createBiquadFilter();
+      bp.type = "bandpass";
+      bp.frequency.setValueAtTime(freq * 0.9, now);
+      bp.frequency.linearRampToValueAtTime(freq * 1.12, now + 1.8);
+      bp.frequency.linearRampToValueAtTime(freq * 0.95, now + 4.2);
+      bp.Q.value = 2.0;
+
+      const cg = ac.createGain();
+      cg.gain.setValueAtTime(0.0001, now);
+      cg.gain.linearRampToValueAtTime(0.036, now + 0.75);
+      cg.gain.setValueAtTime(0.034, now + 2.45);
+      cg.gain.exponentialRampToValueAtTime(0.0001, now + 4.35);
+
+      cheer.connect(bp);
+      bp.connect(cg);
+      cg.connect(this.masterGain);
+      cheer.start(now);
+      cheer.stop(now + 4.5);
+    }
   }
 }

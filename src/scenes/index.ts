@@ -8,6 +8,10 @@ import { SydneyScene } from "./sydney";
 import { NewYorkScene } from "./newyork";
 import { LondonScene } from "./london";
 import { DubaiScene } from "./dubai";
+import { TaipeiScene } from "./taipei";
+import { SingaporeScene } from "./singapore";
+import { HongKongScene } from "./hongkong";
+import { IcelandScene } from "./iceland";
 
 export function createSceneRegistry(): Record<DestinationId, SceneModule> {
   return {
@@ -19,6 +23,10 @@ export function createSceneRegistry(): Record<DestinationId, SceneModule> {
     sydney: new SydneyScene(),
     newyork: new NewYorkScene(),
     london: new LondonScene(),
-    dubai: new DubaiScene()
+    dubai: new DubaiScene(),
+    taipei: new TaipeiScene(),
+    singapore: new SingaporeScene(),
+    hongkong: new HongKongScene(),
+    iceland: new IcelandScene()
   };
 }

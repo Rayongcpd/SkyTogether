@@ -358,4 +358,51 @@ describe("Watch Together room manager", () => {
       paletteId: "rose"
     });
   });
+
+  it("broadcasts ephemeral whispers (capped to 60 chars, ignoring empty) and accepts new destinations", () => {
+    const manager = createRoomManager({ cleanupGraceMs: 0 });
+    const host = makeFakeSocket();
+    const guest = makeFakeSocket();
+
+    manager.handleMessage(host, JSON.stringify({
+      type: "create_room",
+      name: "Alice",
+      destinationId: "iceland"
+    }));
+    const code = host.sent.at(-1)?.code as string;
+    expect(host.sent.at(-1)).toMatchObject({ destinationId: "iceland" });
+
+    manager.handleMessage(guest, JSON.stringify({
+      type: "join_room",
+      code,
+      name: "Bob"
+    }));
+
+    // Switching to new landmark accepted
+    manager.handleMessage(host, JSON.stringify({
+      type: "switch_destination",
+      destinationId: "taipei"
+    }));
+    expect(guest.sent.at(-1)).toMatchObject({
+      type: "destination_changed",
+      destinationId: "taipei",
+      byName: "Alice"
+    });
+
+    // Empty whisper ignored
+    const prevGuestCount = guest.sent.length;
+    manager.handleMessage(host, JSON.stringify({ type: "send_whisper", text: "   " }));
+    expect(guest.sent.length).toBe(prevGuestCount);
+
+    // Whisper longer than 60 chars is trimmed & capped to 60 chars and excluded from sender
+    const prevHostCount = host.sent.length;
+    const longText = ` ${"A".repeat(75)} `;
+    manager.handleMessage(host, JSON.stringify({ type: "send_whisper", text: longText }));
+    expect(host.sent.length).toBe(prevHostCount);
+    expect(guest.sent.at(-1)).toMatchObject({
+      type: "whisper",
+      text: "A".repeat(60),
+      senderName: "Alice"
+    });
+  });
 });

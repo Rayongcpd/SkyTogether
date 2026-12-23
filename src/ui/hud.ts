@@ -47,6 +47,24 @@ export interface HudElements {
   showStudioBtn: HTMLButtonElement;
   showStudioPopover: HTMLElement;
   closeShowStudioBtn: HTMLButtonElement;
+  whisperBtn: HTMLButtonElement;
+  whisperStream: HTMLElement;
+  whisperBar: HTMLElement;
+  whisperInput: HTMLInputElement;
+  sendWhisperBtn: HTMLButtonElement;
+  closeWhisperBtn: HTMLButtonElement;
+  musicBtn: HTMLButtonElement;
+  musicPopover: HTMLElement;
+  closeMusicBtn: HTMLButtonElement;
+  musicPlayBtn: HTMLButtonElement;
+  musicViz: HTMLElement;
+  musicStatusLabel: HTMLElement;
+  musicTrackGroup: HTMLElement;
+  musicUploadBtn: HTMLButtonElement;
+  musicFileInput: HTMLInputElement;
+  musicFileName: HTMLElement;
+  toggleBeatSync: HTMLButtonElement;
+  musicVolumeSlider: HTMLInputElement;
   textFireworkChips: HTMLElement;
   textFireworkInput: HTMLInputElement;
   sendTextFireworkBtn: HTMLButtonElement;
@@ -135,6 +153,24 @@ export function getHudElements(): HudElements {
     showStudioBtn: byId("showStudioBtn"),
     showStudioPopover: byId("showStudioPopover"),
     closeShowStudioBtn: byId("closeShowStudioBtn"),
+    whisperBtn: byId("whisperBtn"),
+    whisperStream: byId("whisperStream"),
+    whisperBar: byId("whisperBar"),
+    whisperInput: byId("whisperInput"),
+    sendWhisperBtn: byId("sendWhisperBtn"),
+    closeWhisperBtn: byId("closeWhisperBtn"),
+    musicBtn: byId("musicBtn"),
+    musicPopover: byId("musicPopover"),
+    closeMusicBtn: byId("closeMusicBtn"),
+    musicPlayBtn: byId("musicPlayBtn"),
+    musicViz: byId("musicViz"),
+    musicStatusLabel: byId("musicStatusLabel"),
+    musicTrackGroup: byId("musicTrackGroup"),
+    musicUploadBtn: byId("musicUploadBtn"),
+    musicFileInput: byId("musicFileInput"),
+    musicFileName: byId("musicFileName"),
+    toggleBeatSync: byId("toggleBeatSync"),
+    musicVolumeSlider: byId("musicVolumeSlider"),
     textFireworkChips: byId("textFireworkChips"),
     textFireworkInput: byId("textFireworkInput"),
     sendTextFireworkBtn: byId("sendTextFireworkBtn"),
@@ -406,6 +442,38 @@ export function copyText(text: string): void {
     // Ignore
   }
   document.body.removeChild(ta);
+}
+
+export function spawnWhisperBubble(
+  el: HudElements,
+  text: string,
+  senderName: string,
+  isSelf: boolean
+): void {
+  const clean = text.trim().slice(0, 60);
+  if (!clean) return;
+
+  const bubble = document.createElement("div");
+  bubble.className = isSelf ? "whisper-bubble self" : "whisper-bubble";
+
+  if (senderName) {
+    const sender = document.createElement("span");
+    sender.className = "whisper-sender";
+    sender.textContent = `${senderName}:`;
+    bubble.appendChild(sender);
+  }
+
+  const body = document.createElement("span");
+  body.textContent = clean;
+  bubble.appendChild(body);
+
+  el.whisperStream.appendChild(bubble);
+
+  while (el.whisperStream.children.length > 5) {
+    el.whisperStream.firstElementChild?.remove();
+  }
+
+  window.setTimeout(() => bubble.remove(), 6600);
 }
 
 export function bindLanternTintSelector(onSelect: (tint: LanternTint) => void): void {

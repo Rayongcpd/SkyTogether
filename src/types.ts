@@ -7,7 +7,13 @@ export type DestinationId =
   | "sydney"
   | "newyork"
   | "london"
-  | "dubai";
+  | "dubai"
+  | "taipei"
+  | "singapore"
+  | "hongkong"
+  | "iceland";
+
+export type MusicTrackId = "lofi" | "musicbox" | "ambient" | "custom";
 
 export type ChoreographyPreset = "romantic" | "hanabi" | "festival";
 

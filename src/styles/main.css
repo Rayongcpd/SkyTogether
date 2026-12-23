@@ -1145,6 +1145,194 @@ input:focus-visible {
   background: rgba(255, 120, 140, 0.14);
 }
 
+/* Ephemeral Whisper Floating Stream */
+.whisper-stream {
+  position: absolute;
+  bottom: calc(134px + env(safe-area-inset-bottom));
+  left: max(20px, env(safe-area-inset-left));
+  z-index: 15;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  max-width: min(360px, calc(100vw - 40px));
+  pointer-events: none;
+}
+
+.whisper-bubble {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 7px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: rgba(8, 16, 32, 0.50);
+  border: 1px solid rgba(255, 228, 168, 0.22);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: rgba(246, 248, 252, 0.94);
+  font-size: 13px;
+  line-height: 1.35;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28);
+  animation: whisperFloat 6.5s ease-out forwards;
+  word-break: break-word;
+}
+
+.whisper-bubble.self {
+  border-color: rgba(72, 245, 181, 0.34);
+  background: rgba(8, 24, 34, 0.52);
+}
+
+.whisper-sender {
+  color: var(--gold-warm);
+  font-weight: 500;
+  font-size: 12px;
+  flex-shrink: 0;
+}
+
+.whisper-bubble.self .whisper-sender {
+  color: var(--mint-live);
+}
+
+@keyframes whisperFloat {
+  0% { opacity: 0; transform: translateY(14px) scale(0.96); }
+  10% { opacity: 0.96; transform: translateY(0) scale(1); }
+  75% { opacity: 0.88; transform: translateY(-28px) scale(1); }
+  100% { opacity: 0; transform: translateY(-48px) scale(0.98); }
+}
+
+/* Compact Whisper Input Bar */
+.whisper-bar {
+  position: absolute;
+  bottom: calc(120px + env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%) translateY(10px);
+  z-index: 25;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 8px 6px 14px;
+  border-radius: 999px;
+  width: min(410px, calc(100vw - 28px));
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.22s ease, transform 0.22s ease;
+}
+
+.whisper-bar.open {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateX(-50%) translateY(0);
+}
+
+.cinema-hidden .whisper-bar {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.whisper-input {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  border: none;
+  color: var(--text-main);
+  font-family: var(--sans-font);
+  font-size: 13px;
+  outline: none;
+}
+
+.whisper-input::placeholder {
+  color: rgba(214, 226, 245, 0.56);
+}
+
+.whisper-send-btn {
+  padding: 6px 13px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  flex-shrink: 0;
+}
+
+.whisper-close-btn {
+  padding: 4px 9px;
+  border-radius: 999px;
+  font-size: 14px;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+/* Music & Beat-Sync Popover */
+.music-play-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.music-play-btn {
+  padding: 7px 14px;
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.music-viz {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 22px;
+  padding: 0 2px;
+}
+
+.music-viz span {
+  display: block;
+  width: 3.5px;
+  height: 4px;
+  border-radius: 3px;
+  background: linear-gradient(180deg, var(--mint-live), var(--gold-warm));
+  transition: height 0.08s ease;
+}
+
+.music-status-label {
+  font-size: 11.5px;
+  color: var(--text-dim);
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+.music-track-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.music-track-grid .preset-btn {
+  font-size: 11.5px;
+  padding: 7px 4px;
+  text-align: center;
+}
+
+.music-track-grid .preset-btn.active {
+  background: rgba(255, 200, 100, 0.24);
+  border-color: rgba(255, 224, 150, 0.72);
+  color: var(--gold-soft);
+}
+
+.music-upload-btn {
+  width: 100%;
+  text-align: center;
+  font-size: 12px;
+}
+
+.music-file-name {
+  font-size: 11px;
+  color: var(--mint-live);
+  word-break: break-word;
+  min-height: 0;
+}
+
+.music-slider {
+  width: 124px;
+  accent-color: var(--gold-warm);
+  cursor: pointer;
+}
+
 @media (max-width: 720px) {
   .top-hud {
     top: max(12px, env(safe-area-inset-top));

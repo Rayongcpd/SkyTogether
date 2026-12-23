@@ -16,7 +16,11 @@ const VALID_DESTINATIONS = new Set([
   "sydney",
   "newyork",
   "london",
-  "dubai"
+  "dubai",
+  "taipei",
+  "singapore",
+  "hongkong",
+  "iceland"
 ]);
 const VALID_CHOREOGRAPHIES = new Set(["romantic", "hanabi", "festival"]);
 
@@ -633,6 +637,21 @@ export function createRoomManager(options = {}) {
             senderId: member.id,
             senderName: member.name,
             xNorm: clamp(msg.xNorm ?? Math.random() * 0.7 + 0.15, 0.1, 0.9)
+          },
+          member.id
+        );
+        break;
+      }
+      case "send_whisper": {
+        const text = String(msg.text ?? "").trim().slice(0, 60);
+        if (!text) return;
+        broadcast(
+          room,
+          {
+            type: "whisper",
+            text,
+            senderId: member.id,
+            senderName: member.name
           },
           member.id
         );

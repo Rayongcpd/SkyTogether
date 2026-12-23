@@ -5,6 +5,7 @@ import type {
   DestinationId,
   FireworkShape,
   LanternTint,
+  MusicTrackId,
   PaletteId,
   QualityLevel,
   SceneContext
@@ -13,6 +14,7 @@ import { DESTINATIONS, getDestination } from "./config/destinations";
 import { SOLID_PALETTES } from "./config/fireworks";
 import { clamp, pick, rand } from "./engine/noise";
 import { AudioEngine } from "./engine/audioEngine";
+import { MusicEngine } from "./engine/musicEngine";
 import { SkyRenderer } from "./engine/skyRenderer";
 import { FireworksEngine } from "./engine/fireworksEngine";
 import { LanternsEngine } from "./engine/lanternsEngine";
@@ -28,6 +30,7 @@ import {
   getHudElements,
   renderSavedLanterns,
   showToast,
+  spawnWhisperBubble,
   syncDockActiveStates,
   syncRoomUI,
   syncSettingsUI,
@@ -49,14 +52,17 @@ const overlayCtx = oCtx;
 let webglEngine: WebGLEngine | null = null;
 
 const audio = new AudioEngine();
+const music = new MusicEngine(() => audio.ensureReady());
 const sky = new SkyRenderer();
 const water = new WaterRenderer();
 const lanterns = new LanternsEngine();
 const scenes = createSceneRegistry();
 const fireworks = new FireworksEngine({
   onLaunch: (xNorm) => audio.playLaunch(xNorm),
-  onBurst: (xNorm, intensity) => audio.playBurst(xNorm, intensity),
-  onCrackle: (xNorm) => audio.playCrackle(xNorm)
+  onBurst: (xNorm, intensity, yNorm = 0.4) =>
+    audio.playBurst(xNorm, intensity, 0.14 + (1 - clamp(yNorm, 0, 1)) * 0.16),
+  onCrackle: (xNorm) => audio.playCrackle(xNorm),
+  onFinaleComplete: () => audio.playFinaleApplause()
 });
 
 let settings: AppSettings = {
@@ -314,6 +320,9 @@ const roomClient = new RoomClient({
   onReaction: (payload) => {
     fireworks.spawnReaction(payload.emoji, payload.senderName, payload.xNorm);
   },
+  onWhisper: (payload) => {
+    spawnWhisperBubble(el, payload.text, payload.senderName, false);
+  },
   onToast: (msg) => showToast(el, msg)
 });
 
@@ -333,6 +342,14 @@ function switchDestination(destId: DestinationId, broadcast = true): void {
     updateLocationHeader(el, currentDestId);
     syncDockActiveStates(el, currentDestId, selectedShape, selectedPalette);
     el.sceneFade.classList.remove("active");
+    if (destId === "london" && soundEnabled) {
+      window.setTimeout(() => {
+        if (currentDestId === "london" && soundEnabled) {
+          audio.playBigBenChime();
+          showToast(el, "เสียงระฆังบิ๊กเบนดังกังวาน 🔔");
+        }
+      }, 240);
+    }
   }, 200);
 
   if (broadcast && roomClient.getState().code) {
@@ -368,6 +385,8 @@ function closeAllPopovers(): void {
   el.lanternPopover.classList.remove("open");
   el.settingsPopover.classList.remove("open");
   el.showStudioPopover.classList.remove("open");
+  el.musicPopover.classList.remove("open");
+  el.whisperBar.classList.remove("open");
 }
 
 function clearCountdownTimers(): void {
@@ -477,6 +496,37 @@ function triggerChoreography(preset: ChoreographyPreset): void {
   showToast(el, `เริ่มชุดโชว์ "${CHOREOGRAPHY_LABELS[preset]}" แล้ว ✨`);
 }
 
+function ensureSoundOnForMusic(): void {
+  if (!soundEnabled) {
+    soundEnabled = true;
+    el.soundBtn.classList.add("active");
+    el.soundIconOff.style.display = "none";
+    el.soundIconOn.style.display = "block";
+    audio.setEnabled(true);
+  }
+}
+
+function syncMusicUI(): void {
+  const playing = music.isPlaying();
+  el.musicPlayBtn.textContent = playing ? "⏸ หยุดเพลง" : "▶ เล่นเพลง";
+  el.musicBtn.classList.toggle("active", playing);
+  const track = music.getTrack();
+  el.musicTrackGroup.querySelectorAll<HTMLButtonElement>(".preset-btn").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.track === track);
+  });
+  const trackLabels: Record<MusicTrackId, string> = {
+    lofi: "Lo-fi Piano",
+    musicbox: "Music Box",
+    ambient: "Ambient Pad",
+    custom: music.getCustomFileName() || "ไฟล์เสียง"
+  };
+  el.musicStatusLabel.textContent = playing ? `กำลังเล่น • ${trackLabels[track]}` : "หยุดอยู่";
+  el.toggleBeatSync.classList.toggle("active", music.isBeatSyncEnabled());
+}
+
+const musicVizBars = Array.from(el.musicViz.querySelectorAll<HTMLElement>("span"));
+let lastLondonChimeHour = "";
+
 function toggleSound(): void {
   soundEnabled = !soundEnabled;
   el.soundBtn.classList.toggle("active", soundEnabled);
@@ -549,6 +599,40 @@ function renderFrame(nowMs: number): void {
     sky.update(dt, timeSec, width, horizonY, dest);
     lanterns.update(dt);
     fireworks.update(dt);
+
+    // Music beat detection & mini spectrum visualizer
+    const beat = music.update(dt);
+    if (musicVizBars.length > 0) {
+      for (let i = 0; i < musicVizBars.length; i++) {
+        const hPx = music.isPlaying() ? Math.round(4 + (beat.bands[i] ?? 0) * 18) : 4;
+        musicVizBars[i].style.height = `${hPx}px`;
+      }
+    }
+    if (beat.isBeat && roomClient.isAutoShowDriver()) {
+      const shapeToUse: FireworkShape =
+        selectedShape === "random"
+          ? pick(["chrysanthemum", "willow", "peony", "double", "palm", "crossette", "kamuro", "ring", "heart"])
+          : selectedShape;
+      const paletteToUse = selectedPalette === "mix" ? pick(SOLID_PALETTES).id : selectedPalette;
+      const fireX = rand(width * 0.16, width * 0.84);
+      const fireY = rand(height * 0.14, horizonY * 0.50);
+      const launched = fireworks.launch({ x: fireX, y: fireY, type: shapeToUse, paletteId: paletteToUse });
+      if (roomClient.getState().code) {
+        roomClient.sendFirework(launched.xNorm, launched.yNorm, launched.shape, launched.paletteId);
+      }
+      if (beat.intensity > 0.82) {
+        const mirrorX = clamp(width - fireX, width * 0.14, width * 0.86);
+        const launched2 = fireworks.launch({
+          x: mirrorX,
+          y: rand(height * 0.14, horizonY * 0.48),
+          type: shapeToUse,
+          paletteId: paletteToUse
+        });
+        if (roomClient.getState().code) {
+          roomClient.sendFirework(launched2.xNorm, launched2.yNorm, launched2.shape, launched2.paletteId);
+        }
+      }
+    }
 
     if (autoShowActive && timeSec >= nextAutoAt) {
       if (roomClient.isAutoShowDriver()) {
@@ -757,9 +841,30 @@ updateLocationHeader(el, currentDestId);
 audio.setAmbientKind(getDestination(currentDestId).water.ambientSound);
 audio.setAmbienceEnabled(settings.ambience);
 
-// Keep live destination clock updated every second
+// Keep live destination clock updated every second + London hourly Big Ben chime
 window.setInterval(() => {
-  el.locClock.textContent = formatLocalTime(getDestination(currentDestId).timezone);
+  const dest = getDestination(currentDestId);
+  el.locClock.textContent = formatLocalTime(dest.timezone);
+
+  if (currentDestId === "london" && soundEnabled) {
+    try {
+      const parts = new Intl.DateTimeFormat("en-GB", {
+        timeZone: "Europe/London",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+        hour12: false
+      }).format(new Date());
+      const [hh, mm, ss] = parts.split(":");
+      if (mm === "00" && (ss === "00" || ss === "01") && lastLondonChimeHour !== hh) {
+        lastLondonChimeHour = hh;
+        audio.playBigBenChime();
+        showToast(el, `เสียงระฆังบิ๊กเบนบอกเวลา ${hh}:00 น. 🔔`);
+      }
+    } catch {
+      // Ignore timezone format error
+    }
+  }
 }, 1000);
 
 // Pointer fireworks & drag salvo (supports both Canvas 2D and WebGL canvas)
@@ -843,6 +948,82 @@ el.showStudioBtn.addEventListener("click", () => {
 });
 
 el.closeShowStudioBtn.addEventListener("click", () => el.showStudioPopover.classList.remove("open"));
+
+// Ephemeral Whisper bar
+function toggleWhisperBar(): void {
+  const willOpen = !el.whisperBar.classList.contains("open");
+  closeAllPopovers();
+  if (willOpen) {
+    el.whisperBar.classList.add("open");
+    el.whisperInput.focus();
+  }
+}
+
+function handleSendWhisper(): void {
+  const text = el.whisperInput.value.trim().slice(0, 60);
+  if (!text) return;
+  const sender = roomClient.getState().code ? getMyName() : "";
+  spawnWhisperBubble(el, text, sender || "ฉัน", true);
+  if (roomClient.getState().code) {
+    roomClient.sendWhisper(text);
+  }
+  el.whisperInput.value = "";
+  el.whisperInput.focus();
+}
+
+el.whisperBtn.addEventListener("click", toggleWhisperBar);
+el.closeWhisperBtn.addEventListener("click", () => el.whisperBar.classList.remove("open"));
+el.sendWhisperBtn.addEventListener("click", handleSendWhisper);
+el.whisperInput.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") handleSendWhisper();
+});
+
+// Music & Beat-Sync Popover
+el.musicBtn.addEventListener("click", () => {
+  const willOpen = !el.musicPopover.classList.contains("open");
+  closeAllPopovers();
+  if (willOpen) {
+    syncMusicUI();
+    el.musicPopover.classList.add("open");
+  }
+});
+el.closeMusicBtn.addEventListener("click", () => el.musicPopover.classList.remove("open"));
+
+el.musicPlayBtn.addEventListener("click", () => {
+  ensureSoundOnForMusic();
+  const playing = music.toggle();
+  syncMusicUI();
+  showToast(el, playing ? "เริ่มเล่นเพลงและซิงก์พลุแล้ว 🎵" : "หยุดเพลงชั่วคราว");
+});
+
+el.musicTrackGroup.querySelectorAll<HTMLButtonElement>(".preset-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const track = (btn.dataset.track as MusicTrackId) || "lofi";
+    ensureSoundOnForMusic();
+    music.play(track);
+    syncMusicUI();
+  });
+});
+
+el.musicUploadBtn.addEventListener("click", () => el.musicFileInput.click());
+el.musicFileInput.addEventListener("change", () => {
+  const file = el.musicFileInput.files?.[0];
+  if (!file) return;
+  ensureSoundOnForMusic();
+  const name = music.loadCustomFile(file);
+  el.musicFileName.textContent = `ไฟล์: ${name}`;
+  syncMusicUI();
+  showToast(el, `กำลังเล่น "${name}" พร้อมซิงก์พลุ 🎵`);
+});
+
+el.toggleBeatSync.addEventListener("click", () => {
+  music.setBeatSync(!music.isBeatSyncEnabled());
+  syncMusicUI();
+});
+
+el.musicVolumeSlider.addEventListener("input", () => {
+  music.setVolume(Number(el.musicVolumeSlider.value) / 100);
+});
 
 el.textFireworkChips.querySelectorAll<HTMLButtonElement>(".chip-btn").forEach((chip) => {
   chip.addEventListener("click", () => {
@@ -1094,6 +1275,18 @@ window.addEventListener("keydown", (e) => {
       if (willOpen) {
         el.showStudioPopover.classList.add("open");
         el.textFireworkInput.focus();
+      }
+      break;
+    }
+    case "w":
+      toggleWhisperBar();
+      break;
+    case "b": {
+      const willOpen = !el.musicPopover.classList.contains("open");
+      closeAllPopovers();
+      if (willOpen) {
+        syncMusicUI();
+        el.musicPopover.classList.add("open");
       }
       break;
     }
