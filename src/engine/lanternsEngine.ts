@@ -260,9 +260,12 @@ export class LanternsEngine {
         ctx.fill();
         ctx.stroke();
 
-        // Tiny stubby side flippers
+        // Tiny stubby side flippers (separate paths to prevent connecting fill lines)
         ctx.beginPath();
         ctx.ellipse(-13, 3, 5, 3, -0.45, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.beginPath();
         ctx.ellipse(13, 3, 5, 3, 0.45, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
@@ -291,14 +294,18 @@ export class LanternsEngine {
         ctx.ellipse(0, 7, 7.2, 5.2, 0, 0, Math.PI * 2);
         ctx.fill();
 
-        // Tiny dot eyes + snout dots
-        ctx.fillStyle = "#3b2a26";
-        ctx.beginPath();
-        ctx.arc(-6.2, -7.5, 1.25, 0, Math.PI * 2);
-        ctx.arc(6.2, -7.5, 1.25, 0, Math.PI * 2);
-        ctx.arc(-1.5, -11.5, 0.7, 0, Math.PI * 2);
-        ctx.arc(1.5, -11.5, 0.7, 0, Math.PI * 2);
-        ctx.fill();
+        // Tiny dot eyes + snout dots (separate beginPath per dot)
+        ctx.fillStyle = "#3b2420";
+        for (const [dx, dy, r] of [
+          [-6.2, -7.5, 1.25],
+          [6.2, -7.5, 1.25],
+          [-1.5, -11.5, 0.7],
+          [1.5, -11.5, 0.7]
+        ]) {
+          ctx.beginPath();
+          ctx.arc(dx, dy, r, 0, Math.PI * 2);
+          ctx.fill();
+        }
 
         // Clean wide-open mouth with short neat white zigzag teeth
         ctx.save();

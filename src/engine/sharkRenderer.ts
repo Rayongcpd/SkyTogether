@@ -18,6 +18,25 @@ const SEAL_CREAM = "#eeebe2";
 const SEAL_SPOT = "#dbd5c6";
 const SPLASH_BLUE = "#8ec8f6";
 
+function fillDot(ctx: CanvasRenderingContext2D, x: number, y: number, r: number): void {
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function fillOval(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  rx: number,
+  ry: number,
+  rot = 0
+): void {
+  ctx.beginPath();
+  ctx.ellipse(x, y, rx, ry, rot, 0, Math.PI * 2);
+  ctx.fill();
+}
+
 function drawMiniHeart(
   ctx: CanvasRenderingContext2D,
   cx: number,
@@ -190,10 +209,8 @@ function drawSplashWave(ctx: CanvasRenderingContext2D, yLine: number, timeSec: n
     ctx.fill();
   }
   ctx.fillStyle = "rgba(255,255,255,0.9)";
-  ctx.beginPath();
-  ctx.arc(-34, -20.5 - Math.abs(wave) * 0.8, 1.0, 0, Math.PI * 2);
-  ctx.arc(35, -19.5 - Math.abs(wave) * 0.8, 1.0, 0, Math.PI * 2);
-  ctx.fill();
+  fillDot(ctx, -34, -20.5 - Math.abs(wave) * 0.8, 1.0);
+  fillDot(ctx, 35, -19.5 - Math.abs(wave) * 0.8, 1.0);
 
   ctx.restore();
 }
@@ -224,24 +241,18 @@ function drawBabySeal(ctx: CanvasRenderingContext2D, x: number, y: number, timeS
 
   // Soft beige speckles along right back
   ctx.fillStyle = SEAL_SPOT;
-  ctx.beginPath();
-  ctx.ellipse(10.5, -1.5, 2.0, 1.5, 0.25, 0, Math.PI * 2);
-  ctx.ellipse(12.2, 5.0, 1.7, 1.3, 0.1, 0, Math.PI * 2);
-  ctx.ellipse(7.8, 11.2, 2.1, 1.4, 0, 0, Math.PI * 2);
-  ctx.ellipse(1.5, 11.8, 1.4, 1.0, 0, 0, Math.PI * 2);
-  ctx.fill();
+  fillOval(ctx, 10.5, -1.5, 2.0, 1.5, 0.25);
+  fillOval(ctx, 12.2, 5.0, 1.7, 1.3, 0.1);
+  fillOval(ctx, 7.8, 11.2, 2.1, 1.4, 0);
+  fillOval(ctx, 1.5, 11.8, 1.4, 1.0, 0);
 
   // Cute tiny dark eyes + happy rounded muzzle
   ctx.fillStyle = OUTLINE;
-  ctx.beginPath();
-  ctx.arc(-4.2, -7.2, 1.45, 0, Math.PI * 2);
-  ctx.arc(4.8, -6.2, 1.65, 0, Math.PI * 2);
-  ctx.fill();
+  fillDot(ctx, -4.2, -7.2, 1.45);
+  fillDot(ctx, 4.8, -6.2, 1.65);
 
   // Little nose & cheerful smiling curve
-  ctx.beginPath();
-  ctx.arc(0.4, -4.6, 1.4, 0, Math.PI * 2);
-  ctx.fill();
+  fillDot(ctx, 0.4, -4.6, 1.4);
   ctx.strokeStyle = OUTLINE;
   ctx.lineWidth = 1.4;
   ctx.beginPath();
@@ -326,10 +337,8 @@ export function drawCuteShark(
 
     // Little white foam flecks trailing the fin
     ctx.fillStyle = "rgba(255, 255, 255, 0.88)";
-    ctx.beginPath();
-    ctx.ellipse(-8, waterY + 1.5, 4.2, 1.5, -0.1, 0, Math.PI * 2);
-    ctx.ellipse(9, waterY - 1.2, 3.2, 1.2, 0.15, 0, Math.PI * 2);
-    ctx.fill();
+    fillOval(ctx, -8, waterY + 1.5, 4.2, 1.5, -0.1);
+    fillOval(ctx, 9, waterY - 1.2, 3.2, 1.2, 0.15);
 
     // Cute curved pastel dorsal fin
     ctx.save();
@@ -452,11 +461,9 @@ export function drawCuteShark(
 
     // One crisp eye dot on left blue cheek + two tiny nostril dots on white forehead
     ctx.fillStyle = OUTLINE;
-    ctx.beginPath();
-    ctx.arc(-15.5, -9.0, 2.2, 0, Math.PI * 2);
-    ctx.arc(-3.2, -20.5, 1.05, 0, Math.PI * 2);
-    ctx.arc(3.0, -20.0, 1.05, 0, Math.PI * 2);
-    ctx.fill();
+    fillDot(ctx, -15.5, -9.0, 2.2);
+    fillDot(ctx, -3.2, -20.5, 1.05);
+    fillDot(ctx, 3.0, -20.0, 1.05);
 
     // Cute gill dashes (`=`) on left side
     drawGills(ctx, -18.5, 2.5, 1);
@@ -604,10 +611,8 @@ export function drawCuteShark(
 
   // 7. Tiny snout nostrils (`..`) + tiny dot eyes
   ctx.fillStyle = OUTLINE;
-  ctx.beginPath();
-  ctx.arc(-2.6 + lookX * 0.35, -22 + lookY * 0.3, 1.05, 0, Math.PI * 2);
-  ctx.arc(2.6 + lookX * 0.35, -22 + lookY * 0.3, 1.05, 0, Math.PI * 2);
-  ctx.fill();
+  fillDot(ctx, -2.6 + lookX * 0.35, -22 + lookY * 0.3, 1.05);
+  fillDot(ctx, 2.6 + lookX * 0.35, -22 + lookY * 0.3, 1.05);
 
   const ey = -14.5 + lookY * 0.5;
   if (blink) {
@@ -621,10 +626,8 @@ export function drawCuteShark(
     ctx.stroke();
   } else {
     ctx.fillStyle = OUTLINE;
-    ctx.beginPath();
-    ctx.arc(-13.8 + lookX * 0.5, ey, 2.1, 0, Math.PI * 2);
-    ctx.arc(13.8 + lookX * 0.5, ey, 2.1, 0, Math.PI * 2);
-    ctx.fill();
+    fillDot(ctx, -13.8 + lookX * 0.5, ey, 2.1);
+    fillDot(ctx, 13.8 + lookX * 0.5, ey, 2.1);
   }
 
   // 8. Clean wide-open mouth with neat short white zigzag teeth!
