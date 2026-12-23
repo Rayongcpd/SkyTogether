@@ -555,7 +555,9 @@ function renderFrame(nowMs: number): void {
       fireworks.skyFlashY,
       sc.lights
     );
-    lanterns.drawAmbient(canvasCtx, timeSec);
+    if (currentDestId === "rayong") {
+      lanterns.drawAmbient(canvasCtx, timeSec);
+    }
 
     // 2. Horizon landmark silhouette & animations (behind fireworks/water)
     scene.drawHorizon(sc);

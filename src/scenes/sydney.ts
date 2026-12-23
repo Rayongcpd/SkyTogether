@@ -340,6 +340,21 @@ export class SydneyScene implements SceneModule {
     ctx.translate(parallaxX * 0.32, 0);
     ctx.drawImage(this.horizonCache, 0, 0, width, horizonY);
 
+    // Subtle dynamic firework glow reflecting off white ceramic Opera House sails
+    if (sc.skyFlash > 0.08) {
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      const ox = width * 0.29;
+      const og = ctx.createRadialGradient(ox, horizonY - 46 * s, 8, ox, horizonY - 46 * s, 118 * s);
+      og.addColorStop(0, `rgba(${sc.skyFlashRgb}, ${(sc.skyFlash * 0.18).toFixed(3)})`);
+      og.addColorStop(1, "rgba(0, 0, 0, 0)");
+      ctx.fillStyle = og;
+      ctx.beginPath();
+      ctx.arc(ox, horizonY - 46 * s, 118 * s, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
     // Moving car headlights/taillights crossing Sydney Harbour Bridge
     const leftX = this.bridgeX - this.bridgeW * 0.88;
     const span = this.bridgeW * 1.76;
@@ -379,6 +394,26 @@ export class SydneyScene implements SceneModule {
       ctx.save();
       ctx.translate(fx, fy);
       ctx.scale(f.dir, 1);
+
+      // Warm waterline cabin reflection shimmer & forward headlight beam
+      const refl = ctx.createLinearGradient(0, 4 * fs, 0, 18 * fs);
+      refl.addColorStop(0, "rgba(255, 226, 158, 0.26)");
+      refl.addColorStop(1, "rgba(0, 0, 0, 0)");
+      ctx.fillStyle = refl;
+      ctx.beginPath();
+      ctx.ellipse(0, 10 * fs, 26 * fs, 7 * fs, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      const fl = ctx.createLinearGradient(28 * fs, -3 * fs, 58 * fs, -1 * fs);
+      fl.addColorStop(0, "rgba(255, 248, 220, 0.30)");
+      fl.addColorStop(1, "rgba(255, 248, 220, 0)");
+      ctx.fillStyle = fl;
+      ctx.beginPath();
+      ctx.moveTo(28 * fs, -4 * fs);
+      ctx.lineTo(58 * fs, -8 * fs);
+      ctx.lineTo(58 * fs, 2 * fs);
+      ctx.closePath();
+      ctx.fill();
 
       // Classic Sydney Ferry green hull & warm gold/cream cabins
       ctx.fillStyle = "#0f3f34";

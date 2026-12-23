@@ -290,6 +290,26 @@ export class NewYorkScene implements SceneModule {
     ctx.translate(parallaxX * 0.32, 0);
     ctx.drawImage(this.horizonCache, 0, 0, width, horizonY);
 
+    // Subtle dynamic firework bounce sheen on One WTC glass & Statue of Liberty copper patina
+    if (sc.skyFlash > 0.08) {
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      const targets = [
+        { x: this.libertyX, y: baseY - 76 * s, r: 68 * s, a: 0.16 },
+        { x: width * 0.46, y: baseY - 120 * s, r: 120 * s, a: 0.12 }
+      ];
+      for (const t of targets) {
+        const fg = ctx.createRadialGradient(t.x, t.y, 4, t.x, t.y, t.r);
+        fg.addColorStop(0, `rgba(${sc.skyFlashRgb}, ${(sc.skyFlash * t.a).toFixed(3)})`);
+        fg.addColorStop(1, "rgba(0, 0, 0, 0)");
+        ctx.fillStyle = fg;
+        ctx.beginPath();
+        ctx.arc(t.x, t.y, t.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
     // Flickering tight gilded torch flame on Statue of Liberty
     const ls = s * 1.24;
     const flick = 0.86 + 0.14 * Math.sin(timeSec * 6.5);
@@ -335,6 +355,26 @@ export class NewYorkScene implements SceneModule {
       ctx.save();
       ctx.translate(fx, fy);
       ctx.scale(f.dir, 1);
+
+      // Warm waterline reflection shimmer & forward bow light
+      const refl = ctx.createLinearGradient(0, 4 * fs, 0, 18 * fs);
+      refl.addColorStop(0, "rgba(255, 212, 138, 0.25)");
+      refl.addColorStop(1, "rgba(0, 0, 0, 0)");
+      ctx.fillStyle = refl;
+      ctx.beginPath();
+      ctx.ellipse(0, 10 * fs, 28 * fs, 7 * fs, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      const fl = ctx.createLinearGradient(30 * fs, -3 * fs, 62 * fs, -1 * fs);
+      fl.addColorStop(0, "rgba(255, 248, 220, 0.30)");
+      fl.addColorStop(1, "rgba(255, 248, 220, 0)");
+      ctx.fillStyle = fl;
+      ctx.beginPath();
+      ctx.moveTo(30 * fs, -4 * fs);
+      ctx.lineTo(62 * fs, -8 * fs);
+      ctx.lineTo(62 * fs, 2 * fs);
+      ctx.closePath();
+      ctx.fill();
 
       // Iconic vivid orange Staten Island Ferry silhouette
       ctx.fillStyle = "#d45e1c";

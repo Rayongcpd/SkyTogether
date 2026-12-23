@@ -7,11 +7,20 @@ interface BridgeBus {
   dir: 1 | -1;
 }
 
+interface ThamesBoat {
+  xNorm: number;
+  speed: number;
+  dir: 1 | -1;
+  depth: number;
+  scale: number;
+}
+
 export class LondonScene implements SceneModule {
   public readonly id = "london" as const;
 
   private horizonCache = document.createElement("canvas");
   private buses: BridgeBus[] = [];
+  private boats: ThamesBoat[] = [];
   private scale = 1;
   private bigBenX = 310;
   private eyeX = 950;
@@ -38,6 +47,11 @@ export class LondonScene implements SceneModule {
       { u: 0.12, speed: 0.032, dir: 1 },
       { u: 0.66, speed: 0.028, dir: -1 },
       { u: 0.44, speed: 0.038, dir: 1 }
+    ];
+
+    this.boats = [
+      { xNorm: 0.28, speed: 0.013, dir: 1, depth: 0.24, scale: 0.86 },
+      { xNorm: 0.72, speed: 0.010, dir: -1, depth: 0.16, scale: 0.68 }
     ];
   }
 
@@ -258,7 +272,7 @@ export class LondonScene implements SceneModule {
   getWaterLights(sc: SceneContext): WaterLightSource[] {
     const hueShift = 0.5 + 0.5 * Math.sin(sc.timeSec * 0.25);
     const eyeRgb = hueShift > 0.5 ? "148, 208, 255" : "202, 162, 255";
-    return [
+    const lights: WaterLightSource[] = [
       {
         x: this.bigBenX + sc.parallaxX * 0.30,
         rgb: "255, 206, 120",
@@ -274,6 +288,18 @@ export class LondonScene implements SceneModule {
         reach: 0.76
       }
     ];
+    for (const b of this.boats) {
+      const u = (((b.xNorm + sc.timeSec * b.speed * b.dir) % 1.2) + 1.2) % 1.2 - 0.1;
+      lights.push({
+        x: u * sc.width,
+        rgb: "255, 224, 152",
+        intensity: 0.34 * b.scale,
+        spread: 34 * b.scale,
+        reach: 0.34,
+        startDepth: b.depth
+      });
+    }
+    return lights;
   }
 
   drawHorizon(sc: SceneContext): void {
@@ -284,6 +310,26 @@ export class LondonScene implements SceneModule {
     ctx.save();
     ctx.translate(parallaxX * 0.30, 0);
     ctx.drawImage(this.horizonCache, 0, 0, width, horizonY);
+
+    // Subtle dynamic firework rim glow on Big Ben, Westminster & The Shard
+    if (sc.skyFlash > 0.08) {
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      const targets = [
+        { x: this.bigBenX, y: baseY - 104 * s, r: 96 * s },
+        { x: width * 0.48, y: baseY - 88 * s, r: 84 * s }
+      ];
+      for (const t of targets) {
+        const fg = ctx.createRadialGradient(t.x, t.y, 4, t.x, t.y, t.r);
+        fg.addColorStop(0, `rgba(${sc.skyFlashRgb}, ${(sc.skyFlash * 0.14).toFixed(3)})`);
+        fg.addColorStop(1, "rgba(0, 0, 0, 0)");
+        ctx.fillStyle = fg;
+        ctx.beginPath();
+        ctx.arc(t.x, t.y, t.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
 
     // 1. Live Big Ben Clockface displaying REAL London time!
     const cfX = this.bigBenX;
@@ -390,10 +436,22 @@ export class LondonScene implements SceneModule {
       ctx.fill();
     }
 
-    // Moving red London double-decker buses crossing Westminster Bridge
+    // Moving red London double-decker buses crossing Westminster Bridge with headlight cones
     for (const bus of this.buses) {
       const u = (((bus.u + timeSec * bus.speed * bus.dir) % 1) + 1) % 1;
       const bx2 = u * width;
+      const hx = bx2 + bus.dir * 8 * s;
+      const hGrad = ctx.createLinearGradient(hx, baseY - 22 * s, hx + bus.dir * 26 * s, baseY - 21 * s);
+      hGrad.addColorStop(0, "rgba(255, 242, 198, 0.42)");
+      hGrad.addColorStop(1, "rgba(255, 242, 198, 0)");
+      ctx.fillStyle = hGrad;
+      ctx.beginPath();
+      ctx.moveTo(hx, baseY - 23 * s);
+      ctx.lineTo(hx + bus.dir * 26 * s, baseY - 25 * s);
+      ctx.lineTo(hx + bus.dir * 26 * s, baseY - 19 * s);
+      ctx.closePath();
+      ctx.fill();
+
       ctx.fillStyle = "#e03a32";
       ctx.fillRect(bx2 - 8 * s, baseY - 26 * s, 16 * s, 6.2 * s);
       ctx.fillStyle = "rgba(255, 234, 172, 0.88)";
@@ -402,5 +460,69 @@ export class LondonScene implements SceneModule {
     }
 
     ctx.restore();
+  }
+
+  drawForeground(sc: SceneContext): void {
+    const { ctx, width, height, horizonY, timeSec } = sc;
+    const seaH = height - horizonY;
+
+    for (const b of this.boats) {
+      const u = (((b.xNorm + timeSec * b.speed * b.dir) % 1.2) + 1.2) % 1.2 - 0.1;
+      const bx = u * width;
+      const by = horizonY + b.depth * seaH * 0.72 + Math.sin(timeSec * 1.5 + b.depth * 10) * 1.2;
+      const bs = b.scale * this.scale;
+
+      ctx.save();
+      ctx.translate(bx, by);
+      ctx.scale(b.dir, 1);
+
+      // Soft warm reflection shimmer beneath hull
+      const refl = ctx.createLinearGradient(0, 3 * bs, 0, 18 * bs);
+      refl.addColorStop(0, "rgba(255, 224, 152, 0.24)");
+      refl.addColorStop(1, "rgba(0, 0, 0, 0)");
+      ctx.fillStyle = refl;
+      ctx.beginPath();
+      ctx.ellipse(0, 10 * bs, 28 * bs, 7 * bs, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Forward bow light beam
+      const fl = ctx.createLinearGradient(30 * bs, -4 * bs, 64 * bs, -2 * bs);
+      fl.addColorStop(0, "rgba(255, 248, 220, 0.30)");
+      fl.addColorStop(1, "rgba(255, 248, 220, 0)");
+      ctx.fillStyle = fl;
+      ctx.beginPath();
+      ctx.moveTo(30 * bs, -5 * bs);
+      ctx.lineTo(64 * bs, -9 * bs);
+      ctx.lineTo(64 * bs, 2 * bs);
+      ctx.closePath();
+      ctx.fill();
+
+      // Thames Clipper / sightseeing vessel silhouette
+      ctx.fillStyle = "#0b1322";
+      ctx.beginPath();
+      ctx.moveTo(-30 * bs, -2 * bs);
+      ctx.lineTo(30 * bs, -2 * bs);
+      ctx.lineTo(35 * bs, -6 * bs);
+      ctx.lineTo(26 * bs, 4 * bs);
+      ctx.lineTo(-27 * bs, 4 * bs);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = "rgba(255, 232, 174, 0.88)";
+      ctx.fillRect(-21 * bs, -7.5 * bs, 42 * bs, 4.5 * bs);
+      ctx.fillStyle = "#162034";
+      for (let i = -2; i <= 2; i++) {
+        ctx.fillRect(i * 7.5 * bs, -7.5 * bs, 1.3 * bs, 4.5 * bs);
+      }
+
+      ctx.strokeStyle = "rgba(196, 218, 246, 0.20)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(-29 * bs, 3 * bs);
+      ctx.lineTo(-56 * bs, 5 * bs);
+      ctx.stroke();
+
+      ctx.restore();
+    }
   }
 }

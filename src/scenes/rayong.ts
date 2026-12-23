@@ -444,7 +444,7 @@ export class RayongScene implements SceneModule {
       ctx.ellipse(0, 8 * bs, 44 * bs, 10 * bs, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // Traditional Thai wooden hull with upswept bow
+      // Traditional Thai wooden hull with upswept bow + subtle warm cabin bounce light
       ctx.fillStyle = "#06141a";
       ctx.beginPath();
       ctx.moveTo(-26 * bs, -2 * bs);
@@ -454,6 +454,14 @@ export class RayongScene implements SceneModule {
       ctx.lineTo(18 * bs, 6 * bs);
       ctx.lineTo(-21 * bs, 6 * bs);
       ctx.closePath();
+      ctx.fill();
+
+      const hullBounce = ctx.createRadialGradient(-2 * bs, -5 * bs, 1, -2 * bs, -3 * bs, 14 * bs);
+      hullBounce.addColorStop(0, "rgba(255, 214, 134, 0.22)");
+      hullBounce.addColorStop(1, "rgba(255, 214, 134, 0)");
+      ctx.fillStyle = hullBounce;
+      ctx.beginPath();
+      ctx.ellipse(-2 * bs, -3 * bs, 14 * bs, 6 * bs, 0, 0, Math.PI * 2);
       ctx.fill();
 
       // Subtle green bounce highlight on hull gunwale
@@ -567,6 +575,21 @@ export class RayongScene implements SceneModule {
     ctx.lineTo(width + 24, horizonY);
     ctx.closePath();
     ctx.fill();
+
+    // Soft moonlit wet-sand specular sheen along the curving surf edge
+    ctx.strokeStyle = `rgba(210, 232, 255, ${(0.12 + 0.06 * Math.sin(timeSec * 1.15)).toFixed(3)})`;
+    ctx.lineWidth = 8;
+    ctx.beginPath();
+    ctx.moveTo(width * 0.728 + waveOffset * 0.35, horizonY + 10);
+    ctx.bezierCurveTo(
+      width * 0.808 + waveOffset * 0.65,
+      horizonY + seaH * 0.22,
+      width * 0.742 + waveOffset * 0.65,
+      horizonY + seaH * 0.56,
+      width * 0.662 + waveOffset * 0.45,
+      height + 8
+    );
+    ctx.stroke();
 
     // Coastal boulders
     ctx.fillStyle = "#04080f";

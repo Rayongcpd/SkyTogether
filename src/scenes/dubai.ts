@@ -207,6 +207,16 @@ export class DubaiScene implements SceneModule {
     // 1. Animated vertical LED light show shimmering up Burj Khalifa
     ctx.save();
     ctx.globalCompositeOperation = "lighter";
+    // Subtle dynamic firework rim glow across upper Burj setbacks
+    if (sc.skyFlash > 0.08) {
+      const bg = ctx.createRadialGradient(cx, baseY - bkH * 0.62, 6, cx, baseY - bkH * 0.62, 128 * s);
+      bg.addColorStop(0, `rgba(${sc.skyFlashRgb}, ${(sc.skyFlash * 0.16).toFixed(3)})`);
+      bg.addColorStop(1, "rgba(0, 0, 0, 0)");
+      ctx.fillStyle = bg;
+      ctx.beginPath();
+      ctx.arc(cx, baseY - bkH * 0.62, 128 * s, 0, Math.PI * 2);
+      ctx.fill();
+    }
     const ledBands = 14;
     for (let i = 0; i < ledBands; i++) {
       const t = i / ledBands;
@@ -297,6 +307,15 @@ export class DubaiScene implements SceneModule {
         ctx.fill();
       }
     });
+    // Soft horizontal lake-surface shimmer mist where Dubai Fountain arcs meet Burj Lake
+    const lakeMist = ctx.createRadialGradient(cx, baseY - 2, 10, cx, baseY - 2, width * 0.28);
+    lakeMist.addColorStop(0, "rgba(232, 242, 255, 0.16)");
+    lakeMist.addColorStop(0.6, "rgba(255, 224, 152, 0.06)");
+    lakeMist.addColorStop(1, "rgba(0, 0, 0, 0)");
+    ctx.fillStyle = lakeMist;
+    ctx.beginPath();
+    ctx.ellipse(cx, baseY - 2, width * 0.28, 12 * s, 0, 0, Math.PI * 2);
+    ctx.fill();
     ctx.restore();
 
     ctx.restore();

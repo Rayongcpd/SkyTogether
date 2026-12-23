@@ -316,6 +316,38 @@ export class ParisScene implements SceneModule {
     // 2. Cached Eiffel Tower + Haussmann skyline + Bridge
     ctx.drawImage(this.horizonCache, 0, 0, width, horizonY);
 
+    // 2b. Subtle dynamic firework bounce glow across Eiffel Tower lattice
+    if (sc.skyFlash > 0.08) {
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      const fg = ctx.createRadialGradient(
+        cx,
+        baseY - th * 0.45,
+        8,
+        cx,
+        baseY - th * 0.45,
+        130 * s
+      );
+      fg.addColorStop(0, `rgba(${sc.skyFlashRgb}, ${(sc.skyFlash * 0.16).toFixed(3)})`);
+      fg.addColorStop(1, "rgba(0, 0, 0, 0)");
+      ctx.fillStyle = fg;
+      ctx.beginPath();
+      ctx.arc(cx, baseY - th * 0.45, 130 * s, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // 2c. Moving car headlights & taillights crossing Pont d'Iéna
+    for (let i = 0; i < 8; i++) {
+      const dir = i % 2 === 0 ? 1 : -1;
+      const spd = 0.032 + (i % 3) * 0.011;
+      const u = (((i * 0.13 + timeSec * spd * dir) % 1) + 1) % 1;
+      ctx.fillStyle = dir > 0 ? "rgba(255, 246, 210, 0.80)" : "rgba(255, 92, 92, 0.78)";
+      ctx.beginPath();
+      ctx.arc(u * width, baseY - 22.5 * s, 1.15 * s, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
     // 3. Refined summit beacon sparkle (small & crisp, NOT a giant blob)
     const sGlow = ctx.createRadialGradient(cx, beaconY, 0.5, cx, beaconY, 10 * s);
     sGlow.addColorStop(0, "rgba(255, 255, 240, 0.92)");
@@ -365,13 +397,21 @@ export class ParisScene implements SceneModule {
       ctx.translate(bx, by);
       ctx.scale(b.dir, 1);
 
-      // Soft warm glow on water
+      // Soft warm glow & cabin reflection shimmer beneath hull
       const wg = ctx.createRadialGradient(0, 2, 2, 0, 2, 46 * bs);
-      wg.addColorStop(0, "rgba(255, 224, 152, 0.26)");
+      wg.addColorStop(0, "rgba(255, 224, 152, 0.28)");
       wg.addColorStop(1, "rgba(255, 200, 102, 0)");
       ctx.fillStyle = wg;
       ctx.beginPath();
       ctx.ellipse(0, 3, 46 * bs, 12 * bs, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      const refl = ctx.createLinearGradient(0, 4 * bs, 0, 18 * bs);
+      refl.addColorStop(0, "rgba(255, 224, 152, 0.24)");
+      refl.addColorStop(1, "rgba(0, 0, 0, 0)");
+      ctx.fillStyle = refl;
+      ctx.beginPath();
+      ctx.ellipse(0, 10 * bs, 30 * bs, 7 * bs, 0, 0, Math.PI * 2);
       ctx.fill();
 
       // Hull

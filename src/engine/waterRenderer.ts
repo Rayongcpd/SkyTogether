@@ -100,8 +100,8 @@ export class WaterRenderer {
       ctx.save();
       for (let dy = 0; dy < seaH; dy += stripH) {
         const depth = dy / seaH; // 0 at horizon -> 1 at bottom
-        // Non-linear vertical sampling so landmarks hug the shoreline realistically
-        const srcNormY = clamp(1 - Math.pow(depth, 0.88) * 1.18, 0, 0.99);
+        // Non-linear vertical sampling so landmarks preserve realistic vertical proportions
+        const srcNormY = clamp(1 - Math.pow(depth, 0.94) * 1.04, 0, 0.99);
         const srcY = Math.floor(srcNormY * (rh - 2));
         const srcH = Math.max(1, Math.min(rh - srcY, Math.ceil(stripH * this.refScale * 1.18)));
 
@@ -137,12 +137,18 @@ export class WaterRenderer {
     ctx.fillStyle = veil;
     ctx.fillRect(0, horizonY, width, seaH + 2);
 
-    // 4. Crisp horizon sheen line
-    const hLine = ctx.createLinearGradient(0, horizonY - 1, 0, horizonY + 10);
-    hLine.addColorStop(0, `rgba(${w.shimmerRgb}, 0.28)`);
+    // 4. Natural shoreline ambient-occlusion contact shadow + subtle micro-sheen (no hard grey bar)
+    const aoShadow = ctx.createLinearGradient(0, horizonY, 0, horizonY + 5);
+    aoShadow.addColorStop(0, "rgba(2, 5, 12, 0.36)");
+    aoShadow.addColorStop(1, "rgba(2, 5, 12, 0)");
+    ctx.fillStyle = aoShadow;
+    ctx.fillRect(0, horizonY, width, 5);
+
+    const hLine = ctx.createLinearGradient(0, horizonY - 1, 0, horizonY + 3);
+    hLine.addColorStop(0, `rgba(${w.shimmerRgb}, 0.07)`);
     hLine.addColorStop(1, "rgba(148, 190, 232, 0)");
     ctx.fillStyle = hLine;
-    ctx.fillRect(0, horizonY - 1, width, 11);
+    ctx.fillRect(0, horizonY - 1, width, 4);
 
     // 5. Additive specular light columns (Moon + Landmarks + Live Fireworks)
     const cols: WaterLightSource[] = [

@@ -65,8 +65,8 @@ export class LanternsEngine {
     for (let i = 0; i < (isMobile ? 4 : 7); i++) {
       this.ambient.push({
         x: rng() * width,
-        y: rand(horizonY * 0.16, horizonY * 0.88),
-        r: 1.5 + rng() * 1.9,
+        y: rand(horizonY * 0.14, Math.max(horizonY * 0.3, horizonY - 26)),
+        r: 1.4 + rng() * 1.6,
         vy: 3.6 + rng() * 5.8,
         driftAmp: 10 + rng() * 18,
         phase: rng() * Math.PI * 2,
@@ -151,7 +151,7 @@ export class LanternsEngine {
     for (const l of this.ambient) {
       l.y -= l.vy * dt;
       if (l.y < -18) {
-        l.y = this.horizonY * rand(0.76, 0.94);
+        l.y = Math.max(this.horizonY * 0.5, this.horizonY - 26) * rand(0.84, 1.0);
         l.x = rand(this.width * 0.08, this.width * 0.92);
       }
     }

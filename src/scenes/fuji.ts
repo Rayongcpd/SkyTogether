@@ -184,6 +184,22 @@ export class FujiScene implements SceneModule {
     ctx.closePath();
     ctx.fill();
 
+    // Subtle moonlit rim highlight along right slope of Misaka foothills
+    ctx.strokeStyle = "rgba(182, 212, 248, 0.18)";
+    ctx.lineWidth = Math.max(0.8, 1.2 * s);
+    ctx.beginPath();
+    for (let i = 0; i <= 80; i++) {
+      const u = i / 80;
+      const x = u * width;
+      const leftHill = Math.exp(-Math.pow((u - 0.14) / 0.18, 2)) * 68 * s;
+      const rightHill = Math.exp(-Math.pow((u - 0.90) / 0.18, 2)) * 54 * s;
+      const noise = fbm1D(u * 12, 3, 419) * 20 * s;
+      const y = horizonY - leftHill - rightHill - noise * 0.45;
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+
     // Warm distant lakeside ryokan & town lights along Kawaguchiko shore
     for (let i = 0; i < 42; i++) {
       const u = 0.04 + rng() * 0.92;
@@ -376,6 +392,13 @@ export class FujiScene implements SceneModule {
         intensity: 0.52,
         spread: 52,
         reach: 0.62
+      },
+      {
+        x: sc.width * 0.74 + sc.parallaxX * 0.26,
+        rgb: "255, 174, 104",
+        intensity: 0.34,
+        spread: 38,
+        reach: 0.48
       }
     ];
   }
