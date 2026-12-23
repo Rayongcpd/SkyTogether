@@ -759,18 +759,33 @@ export class FireworksEngine {
         emit(Math.cos(a) * 9.5, 4 + Math.sin(a) * 9.5, silverPal, rand(1.6, 2.2));
       }
 
-      // Two cute twinkling eyes + tiny happy smile
-      emit(-5.5, -6.5, silverPal, 2.6);
-      emit(5.5, -6.5, silverPal, 2.6);
+      // Two cute dot eyes + wide-open zigzag mouth arc inside firework silhouette!
+      emit(-6.5, -7.5, silverPal, 2.5);
+      emit(6.5, -7.5, silverPal, 2.5);
       sampleCurve(
         [
-          [-4, -2],
-          [0, 0.5],
-          [4, -2]
+          [-6.5, -1],
+          [-4.2, -3.6],
+          [-1.5, -0.8],
+          [1.2, -3.6],
+          [4.0, -0.8],
+          [6.5, -1.8]
         ],
-        4,
+        8,
         silverPal,
         1.9
+      );
+      sampleCurve(
+        [
+          [-6.2, 1.5],
+          [-3.2, 3.8],
+          [0, 1.8],
+          [3.2, 3.8],
+          [6.2, 1.5]
+        ],
+        6,
+        silverPal,
+        1.8
       );
     } else if (r.type === "ring") {
       const count = Math.round(54 * dens);

@@ -22,19 +22,19 @@ interface SplashRing {
 }
 
 const CUTE_LINES = [
-  "ง่ำๆ 🎆",
-  "สวยจังเลย!",
+  "ง่ำๆ 🦭",
+  "ซ่าาา! 🌊",
+  "สวยจังเลย 🎆",
   "ฉลามชอบพลุ 💙",
-  "ปิ้วๆ ✨",
-  "รักนะ 🦈"
+  "งับๆ ❤️"
 ];
 
 /**
- * Interactive Cute Shark Buddy bobbing in the foreground water.
- * - Watches fireworks as they launch
- * - Waves pink glowsticks during Grand Finale
- * - Hugs a glowing heart on heart reactions / heart fireworks
- * - Jumps joyfully with bubbles, hearts & cute Thai lines when tapped!
+ * Interactive Cute Japanese-Style Shark Buddy bobbing in the foreground water.
+ * - Cruises calmly as a dorsal fin poking above ripples ("fin")
+ * - Pops out with a splash crest when fireworks launch or when tapped!
+ * - Waves pink glowsticks during Grand Finale ("cheer")
+ * - Hugs/noms its chubby cream baby seal buddy on heart moments ("heart")
  */
 export class SharkBuddyEngine {
   private width = 1280;
@@ -46,8 +46,10 @@ export class SharkBuddyEngine {
 
   private jumpY = 0;
   private jumpVy = 0;
-  private pose: SharkPose = "idle";
+  private pose: SharkPose = "fin";
   private poseTimer = 0;
+  private nextAutoPopTimer = 7.5;
+  private tapToggle = false;
 
   private lookX = 0;
   private lookY = 0;
@@ -60,13 +62,13 @@ export class SharkBuddyEngine {
 
   private bubbles: Bubble[] = [];
   private splashRings: SplashRing[] = [];
-  private scale = 1.05;
+  private scale = 1.08;
 
   init(width: number, height: number, horizonY: number): void {
     this.width = width;
 
     const isMobile = width < 640;
-    this.scale = isMobile ? 0.88 : 1.08;
+    this.scale = isMobile ? 0.90 : 1.12;
 
     // Position gracefully in foreground water well above the bottom dock
     const waterSpace = height - horizonY;
@@ -80,65 +82,94 @@ export class SharkBuddyEngine {
   reactToFirework(fx: number, fy: number): void {
     const dx = fx - this.x;
     const dy = fy - this.baseY;
-    this.lookX = clamp(dx / 180, -2.6, 2.6);
-    this.lookY = clamp(dy / 180, -2.0, 2.0);
-    if (this.pose === "idle") {
+    this.lookX = clamp(dx / 180, -2.0, 2.0);
+    this.lookY = clamp(dy / 180, -1.6, 1.6);
+
+    if (this.pose === "fin" || this.pose === "idle") {
+      const wasSubmerged = this.pose === "fin";
       this.pose = "happy";
-      this.poseTimer = 1.35;
+      this.poseTimer = wasSubmerged ? 3.2 : 2.1;
       if (this.jumpY >= -1) {
-        this.jumpVy = -88;
+        this.jumpVy = wasSubmerged ? -165 : -95;
+      }
+      if (wasSubmerged) {
+        this.spawnSplash(this.x, this.baseY + 22 * this.scale, 48);
+        this.spawnBurstBubbles(4, false);
       }
     }
   }
 
   reactToFinale(): void {
     this.pose = "cheer";
-    this.poseTimer = 5.5;
+    this.poseTimer = 5.8;
     this.speechText = "ว้าว!! ชุดใหญ่ 🎆";
     this.speechTimer = 3.4;
-    this.jumpVy = -145;
-    this.spawnSplash(this.x, this.baseY + 24 * this.scale, 46);
+    this.jumpVy = -165;
+    this.spawnSplash(this.x, this.baseY + 22 * this.scale, 54);
+    this.spawnBurstBubbles(5, false);
   }
 
   reactToHeart(): void {
     this.pose = "heart";
-    this.poseTimer = 4.0;
-    this.speechText = "น่ารักจัง 💙";
-    this.speechTimer = 2.8;
-    this.spawnBurstBubbles(4, true);
+    this.poseTimer = 4.6;
+    this.speechText = "ง่ำๆ น้องแมวน้ำ 🦭";
+    this.speechTimer = 3.0;
+    this.spawnSplash(this.x, this.baseY + 22 * this.scale, 44);
+    this.spawnBurstBubbles(5, true);
   }
 
   handleTap(px: number, py: number): boolean {
     const currentY = this.baseY + this.jumpY;
-    const hitRadius = 46 * this.scale;
+    const hitRadius = (this.pose === "fin" ? 42 : 50) * this.scale;
     if (Math.hypot(px - this.x, py - currentY) > hitRadius) {
       return false;
     }
 
-    this.jumpVy = -195;
-    this.pose = "jump";
-    this.poseTimer = 1.6;
-    this.speechText = CUTE_LINES[this.lineIndex % CUTE_LINES.length];
-    this.lineIndex++;
-    this.speechTimer = 2.4;
+    if (this.pose === "fin") {
+      // Splash pop-up right out of the water!
+      this.pose = "jump";
+      this.poseTimer = 2.6;
+      this.jumpVy = -205;
+      this.speechText = "ซ่าาา! 🌊";
+      this.speechTimer = 2.2;
+      this.spawnSplash(this.x, this.baseY + 22 * this.scale, 56);
+      this.spawnBurstBubbles(6, false);
+      return true;
+    }
 
-    this.spawnSplash(this.x, this.baseY + 24 * this.scale, 52);
-    this.spawnBurstBubbles(6, true);
+    // Alternate between joyful jump and cuddling/nomming the baby seal!
+    this.tapToggle = !this.tapToggle;
+    if (this.tapToggle) {
+      this.pose = "heart";
+      this.poseTimer = 3.8;
+      this.speechText = "ง่ำๆ 🦭";
+      this.jumpVy = -115;
+      this.spawnBurstBubbles(6, true);
+    } else {
+      this.pose = "jump";
+      this.poseTimer = 2.1;
+      this.jumpVy = -200;
+      this.speechText = CUTE_LINES[this.lineIndex % CUTE_LINES.length];
+      this.lineIndex++;
+      this.spawnBurstBubbles(5, false);
+    }
+    this.speechTimer = 2.5;
+    this.spawnSplash(this.x, this.baseY + 22 * this.scale, 52);
     return true;
   }
 
   private spawnSplash(x: number, y: number, maxR: number): void {
-    this.splashRings.push({ x, y, r: 8, maxR, age: 0, life: 0.9 });
+    this.splashRings.push({ x, y, r: 8, maxR, age: 0, life: 0.92 });
   }
 
   private spawnBurstBubbles(count: number, includeHearts: boolean): void {
     for (let i = 0; i < count; i++) {
       this.bubbles.push({
-        x: this.x + rand(-24, 24) * this.scale,
-        y: this.baseY + this.jumpY - rand(10, 24) * this.scale,
-        vx: rand(-18, 18),
-        vy: rand(-58, -32),
-        r: rand(4, 7.5),
+        x: this.x + rand(-26, 26) * this.scale,
+        y: this.baseY + this.jumpY - rand(10, 26) * this.scale,
+        vx: rand(-20, 20),
+        vy: rand(-62, -34),
+        r: rand(3.8, 7.2),
         isHeart: includeHearts && i % 2 === 0,
         age: 0,
         life: rand(1.2, 1.9)
@@ -150,31 +181,44 @@ export class SharkBuddyEngine {
     // Gentle horizontal cruising along the foreground water
     this.driftTimer -= dt;
     if (this.driftTimer <= 0) {
-      this.driftTimer = rand(6.5, 11.5);
+      this.driftTimer = rand(6.0, 10.5);
       this.targetX = rand(this.width * 0.18, this.width * 0.82);
     }
-    this.x += (this.targetX - this.x) * Math.min(1, dt * 0.32);
+    const speedFactor = this.pose === "fin" ? 0.42 : 0.24;
+    this.x += (this.targetX - this.x) * Math.min(1, dt * speedFactor);
 
     // Jump physics
     if (this.jumpY < 0 || this.jumpVy !== 0) {
-      this.jumpVy += 480 * dt;
+      this.jumpVy += 490 * dt;
       this.jumpY += this.jumpVy * dt;
       if (this.jumpY >= 0) {
         this.jumpY = 0;
         if (this.jumpVy > 95) {
-          this.spawnSplash(this.x, this.baseY + 24 * this.scale, 38);
+          this.spawnSplash(this.x, this.baseY + 22 * this.scale, 40);
         }
         this.jumpVy = 0;
       }
     }
 
-    // Pose & speech timers
-    if (this.poseTimer > 0) {
+    // Pose timers & periodic natural pop-up from dorsal-fin swim
+    if (this.pose === "fin") {
+      this.nextAutoPopTimer -= dt;
+      if (this.nextAutoPopTimer <= 0) {
+        this.nextAutoPopTimer = rand(6.5, 9.5);
+        this.pose = "happy";
+        this.poseTimer = 2.6;
+        this.jumpVy = -140;
+        this.spawnSplash(this.x, this.baseY + 22 * this.scale, 44);
+      }
+    } else if (this.poseTimer > 0) {
       this.poseTimer -= dt;
       if (this.poseTimer <= 0) {
-        this.pose = "idle";
+        this.pose = "fin";
+        this.nextAutoPopTimer = rand(6.5, 9.5);
+        this.spawnSplash(this.x, this.baseY + 22 * this.scale, 34);
       }
     }
+
     if (this.speechTimer > 0) {
       this.speechTimer -= dt;
     }
@@ -217,9 +261,9 @@ export class SharkBuddyEngine {
   }
 
   draw(ctx: CanvasRenderingContext2D, timeSec: number): void {
-    const bob = Math.sin(timeSec * 2.4) * 3.8;
+    const bob = Math.sin(timeSec * 2.6) * 3.4;
     const drawY = this.baseY + bob + this.jumpY;
-    const waterLineY = this.baseY + 24 * this.scale;
+    const waterLineY = this.baseY + 22 * this.scale;
     const s = this.scale;
 
     ctx.save();
@@ -231,33 +275,17 @@ export class SharkBuddyEngine {
     ctx.ellipse(this.x, waterLineY, 26 * s * shadowScale, 6.5 * s * shadowScale, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Ambient idle ripple ring
-    const rippleT = (timeSec * 0.45) % 1;
-    ctx.strokeStyle = `rgba(176, 224, 255, ${((1 - rippleT) * 0.30).toFixed(3)})`;
-    ctx.lineWidth = 1.2;
-    ctx.beginPath();
-    ctx.ellipse(
-      this.x,
-      waterLineY,
-      (22 + rippleT * 24) * s,
-      (5 + rippleT * 6) * s,
-      0,
-      0,
-      Math.PI * 2
-    );
-    ctx.stroke();
-
     // Active splash rings
     for (const sr of this.splashRings) {
-      const a = (1 - sr.age / sr.life) * 0.62;
-      ctx.strokeStyle = `rgba(210, 240, 255, ${a.toFixed(3)})`;
-      ctx.lineWidth = 1.8;
+      const a = (1 - sr.age / sr.life) * 0.65;
+      ctx.strokeStyle = `rgba(216, 244, 255, ${a.toFixed(3)})`;
+      ctx.lineWidth = 1.9;
       ctx.beginPath();
-      ctx.ellipse(sr.x, sr.y, sr.r * s, sr.r * 0.25 * s, 0, 0, Math.PI * 2);
+      ctx.ellipse(sr.x, sr.y, sr.r * s, sr.r * 0.26 * s, 0, 0, Math.PI * 2);
       ctx.stroke();
     }
 
-    // 2. Cute Shark Buddy
+    // 2. Cute Shark (or gliding dorsal fin / shark + baby seal hug)
     drawCuteShark(ctx, this.x, drawY, s, this.pose, timeSec, {
       lookX: this.lookX,
       lookY: this.lookY,
@@ -272,9 +300,9 @@ export class SharkBuddyEngine {
       if (b.isHeart) {
         ctx.font = `${Math.round(b.r * 2.1)}px sans-serif`;
         ctx.textAlign = "center";
-        ctx.fillText("💙", b.x, b.y);
+        ctx.fillText("💗", b.x, b.y);
       } else {
-        ctx.strokeStyle = "rgba(210, 242, 255, 0.9)";
+        ctx.strokeStyle = "rgba(216, 244, 255, 0.9)";
         ctx.fillStyle = "rgba(150, 216, 255, 0.25)";
         ctx.lineWidth = 1.2;
         ctx.beginPath();
@@ -297,17 +325,17 @@ export class SharkBuddyEngine {
       const bw = tw + 20;
       const bh = 26;
       const bx = clamp(this.x - bw / 2, 12, this.width - bw - 12);
-      const by = drawY - 58 * s - bh * 0.5;
+      const by = drawY - 62 * s - bh * 0.5;
 
-      ctx.fillStyle = "rgba(10, 22, 40, 0.72)";
-      ctx.strokeStyle = "rgba(164, 216, 255, 0.52)";
+      ctx.fillStyle = "rgba(14, 24, 42, 0.74)";
+      ctx.strokeStyle = "rgba(182, 218, 255, 0.56)";
       ctx.lineWidth = 1.1;
       ctx.beginPath();
       ctx.roundRect(bx, by, bw, bh, 13);
       ctx.fill();
       ctx.stroke();
 
-      ctx.fillStyle = "#eef6ff";
+      ctx.fillStyle = "#f2f7ff";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillText(this.speechText, bx + bw / 2, by + bh / 2 + 0.5);

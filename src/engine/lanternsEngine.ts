@@ -248,25 +248,29 @@ export class LanternsEngine {
       ctx.rotate(swayRot);
 
       if (wl.tint === "shark") {
-        // Dorsal fin
-        ctx.fillStyle = "#6c8fb8";
+        // Dorsal fin with espresso outline
+        ctx.fillStyle = "#a6bedc";
+        ctx.strokeStyle = "#3b2a26";
+        ctx.lineWidth = 1.4;
         ctx.beginPath();
-        ctx.moveTo(5, -10);
-        ctx.quadraticCurveTo(16, -21, 18, -8);
+        ctx.moveTo(6, -10);
+        ctx.quadraticCurveTo(17, -21, 18, -8);
         ctx.quadraticCurveTo(16, -2, 11, 2);
         ctx.closePath();
         ctx.fill();
+        ctx.stroke();
 
-        // Tiny side flippers
+        // Tiny stubby side flippers
         ctx.beginPath();
         ctx.ellipse(-13, 3, 5, 3, -0.45, 0, Math.PI * 2);
         ctx.ellipse(13, 3, 5, 3, 0.45, 0, Math.PI * 2);
         ctx.fill();
+        ctx.stroke();
 
-        // Chubby glowing blue-grey lantern body
+        // Chubby pastel blue-grey glowing lantern body
         const sharkGrad = ctx.createLinearGradient(0, -16, 0, 12);
-        sharkGrad.addColorStop(0.0, style.paperTop);
-        sharkGrad.addColorStop(0.58, style.paperBot);
+        sharkGrad.addColorStop(0.0, "#a6bedc");
+        sharkGrad.addColorStop(0.58, "#f0f6ff");
         sharkGrad.addColorStop(1.0, "#ffffff");
         ctx.fillStyle = sharkGrad;
         ctx.beginPath();
@@ -277,26 +281,44 @@ export class LanternsEngine {
         ctx.bezierCurveTo(-15, -4, -12, -16, 0, -16);
         ctx.closePath();
         ctx.fill();
-        ctx.strokeStyle = "rgba(182, 224, 255, 0.65)";
-        ctx.lineWidth = 1;
+        ctx.strokeStyle = "#3b2a26";
+        ctx.lineWidth = 1.4;
         ctx.stroke();
 
         // Soft glowing belly core
-        ctx.fillStyle = `rgba(255, 255, 255, ${(0.72 * flick).toFixed(3)})`;
+        ctx.fillStyle = `rgba(255, 255, 255, ${(0.76 * flick).toFixed(3)})`;
         ctx.beginPath();
-        ctx.ellipse(0, 6, 7.5, 6.5, 0, 0, Math.PI * 2);
+        ctx.ellipse(0, 7, 7.2, 5.2, 0, 0, Math.PI * 2);
         ctx.fill();
 
-        // Cute dot eyes & rosy cheeks
-        ctx.fillStyle = "#283446";
+        // Tiny dot eyes + snout dots
+        ctx.fillStyle = "#3b2a26";
         ctx.beginPath();
-        ctx.arc(-5, -5, 1.4, 0, Math.PI * 2);
-        ctx.arc(5, -5, 1.4, 0, Math.PI * 2);
+        ctx.arc(-6.2, -7.5, 1.25, 0, Math.PI * 2);
+        ctx.arc(6.2, -7.5, 1.25, 0, Math.PI * 2);
+        ctx.arc(-1.5, -11.5, 0.7, 0, Math.PI * 2);
+        ctx.arc(1.5, -11.5, 0.7, 0, Math.PI * 2);
         ctx.fill();
-        ctx.fillStyle = "rgba(255, 148, 178, 0.72)";
+
+        // Cute wide-open zigzag mouth glowing softly inside
+        ctx.fillStyle = "#3b201c";
         ctx.beginPath();
-        ctx.ellipse(-8.5, -2.2, 2.1, 1.2, 0, 0, Math.PI * 2);
-        ctx.ellipse(8.5, -2.2, 2.1, 1.2, 0, 0, Math.PI * 2);
+        ctx.moveTo(-6, 0);
+        ctx.bezierCurveTo(-6, -6, 6, -6, 6, 0);
+        ctx.quadraticCurveTo(5, 5, 0, 5);
+        ctx.quadraticCurveTo(-5, 5, -6, 0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = "#ffffff";
+        ctx.beginPath();
+        ctx.moveTo(-4.8, -1.8);
+        ctx.lineTo(-2.6, 0.4);
+        ctx.lineTo(-0.4, -2.2);
+        ctx.lineTo(1.8, 0.4);
+        ctx.lineTo(4.0, -2.0);
+        ctx.lineTo(4.8, -1.8);
+        ctx.lineTo(0, -4.4);
+        ctx.closePath();
         ctx.fill();
       } else {
         const bodyGrad = ctx.createLinearGradient(0, -16, 0, 12);
