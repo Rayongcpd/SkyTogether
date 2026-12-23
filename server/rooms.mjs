@@ -49,6 +49,10 @@ function sanitizeCode(raw) {
     .slice(0, 16);
 }
 
+function sanitizeClientId(raw) {
+  return String(raw ?? "").trim().slice(0, 64);
+}
+
 function generateCode(existingRooms, forbiddenCode = "") {
   for (let attempt = 0; attempt < 100; attempt++) {
     let code = "";
@@ -91,7 +95,7 @@ export function createRoomManager(options = {}) {
   let hydrated = false;
   let hydratePromise = null;
 
-  /** @type {Map<string, { code: string, destinationId: string, updatedAt: number, members: Map<string, { id: string, name: string, ws: any }>, lanterns: Array<{ id: string, text: string, tint: string, senderName: string, createdAt: number }>, cleanupTimer: any }>} */
+  /** @type {Map<string, { code: string, destinationId: string, updatedAt: number, members: Map<string, { id: string, name: string, ws: any, clientId: string }>, lanterns: Array<{ id: string, text: string, tint: string, senderName: string, createdAt: number }>, cleanupTimer: any }>} */
   const rooms = new Map();
   /** @type {WeakMap<any, { code: string, memberId: string }>} */
   const socketMeta = new WeakMap();
@@ -169,9 +173,10 @@ export function createRoomManager(options = {}) {
               .slice(-MAX_SAVED_LANTERNS);
           }
           persistState();
+          hydrated = true;
         }
       } finally {
-        hydrated = true;
+        hydratePromise = null;
       }
     })();
     return hydratePromise;
@@ -236,6 +241,15 @@ export function createRoomManager(options = {}) {
     }
   }
 
+  function pruneDeadMembers(room) {
+    for (const [id, member] of room.members.entries()) {
+      if (member.ws && member.ws.readyState !== 1) {
+        room.members.delete(id);
+        socketMeta.delete(member.ws);
+      }
+    }
+  }
+
   function leaveCurrentRoom(ws) {
     const meta = socketMeta.get(ws);
     if (!meta) return;
@@ -246,6 +260,7 @@ export function createRoomManager(options = {}) {
 
     const leaving = room.members.get(meta.memberId);
     room.members.delete(meta.memberId);
+    pruneDeadMembers(room);
     room.updatedAt = Date.now();
 
     if (room.members.size === 0) {
@@ -277,12 +292,30 @@ export function createRoomManager(options = {}) {
     }
   }
 
-  function joinMemberToRoom(ws, room, name, created) {
+  function joinMemberToRoom(ws, room, name, created, clientId = "") {
     clearCleanup(room);
+    pruneDeadMembers(room);
+
+    let replacedExisting = false;
+    if (clientId) {
+      for (const [existingId, existing] of room.members.entries()) {
+        if (existing.clientId === clientId && existing.ws !== ws) {
+          room.members.delete(existingId);
+          socketMeta.delete(existing.ws);
+          replacedExisting = true;
+          try {
+            existing.ws.close?.(4000, "Replaced by newer connection");
+          } catch {
+            // Ignore close errors on stale socket
+          }
+        }
+      }
+    }
+
     const memberId = crypto.randomUUID();
     const cleanName = sanitizeName(name);
     const special = isSpecialCode(room.code);
-    room.members.set(memberId, { id: memberId, name: cleanName, ws });
+    room.members.set(memberId, { id: memberId, name: cleanName, ws, clientId });
     room.updatedAt = Date.now();
     socketMeta.set(ws, { code: room.code, memberId });
 
@@ -301,17 +334,16 @@ export function createRoomManager(options = {}) {
     });
 
     if (members.length > 1) {
-      broadcast(
-        room,
-        {
-          type: "room_state",
-          code: room.code,
-          destinationId: room.destinationId,
-          members,
-          joinedName: cleanName
-        },
-        memberId
-      );
+      const statePayload = {
+        type: "room_state",
+        code: room.code,
+        destinationId: room.destinationId,
+        members
+      };
+      if (!replacedExisting) {
+        statePayload.joinedName = cleanName;
+      }
+      broadcast(room, statePayload, memberId);
     }
   }
 
@@ -334,7 +366,7 @@ export function createRoomManager(options = {}) {
       leaveCurrentRoom(ws);
       const code = generateCode(rooms, specialCode);
       const room = ensureRoom(code, msg.destinationId);
-      joinMemberToRoom(ws, room, msg.name, true);
+      joinMemberToRoom(ws, room, msg.name, true, sanitizeClientId(msg.clientId));
       return;
     }
 
@@ -346,7 +378,10 @@ export function createRoomManager(options = {}) {
       }
 
       const special = isSpecialCode(code);
+      const clientId = sanitizeClientId(msg.clientId);
       const proceedJoin = () => {
+        if (ws.readyState !== 1) return;
+
         let room = rooms.get(code);
         let created = false;
         if (!room && special) {
@@ -360,8 +395,45 @@ export function createRoomManager(options = {}) {
           return;
         }
 
+        // Idempotent rejoin on the exact same live socket
+        const existingMeta = socketMeta.get(ws);
+        if (existingMeta && existingMeta.code === code) {
+          const existingMember = room.members.get(existingMeta.memberId);
+          if (existingMember) {
+            const cleanName = sanitizeName(msg.name);
+            const nameChanged = existingMember.name !== cleanName;
+            existingMember.name = cleanName;
+            if (clientId) existingMember.clientId = clientId;
+            room.updatedAt = Date.now();
+            pruneDeadMembers(room);
+
+            const members = serializeMembers(room);
+            safeSend(ws, {
+              type: "room_joined",
+              code: room.code,
+              memberId: existingMember.id,
+              destinationId: room.destinationId,
+              autoShow: Boolean(room.autoShow),
+              members,
+              isSpecial: special,
+              hasCloudStore: Boolean(store),
+              lanterns: special ? room.lanterns : [],
+              created: false
+            });
+            if (nameChanged) {
+              broadcast(room, {
+                type: "room_state",
+                code: room.code,
+                destinationId: room.destinationId,
+                members
+              });
+            }
+            return;
+          }
+        }
+
         leaveCurrentRoom(ws);
-        joinMemberToRoom(ws, room, msg.name, created);
+        joinMemberToRoom(ws, room, msg.name, created, clientId);
       };
 
       if (special && store && !hydrated) {
@@ -727,11 +799,23 @@ export function attachRoomServer(httpServer) {
   }, 30_000);
   if (typeof heartbeat.unref === "function") heartbeat.unref();
 
+  function closeAllConnections() {
+    clearInterval(heartbeat);
+    for (const ws of wss.clients) {
+      try {
+        ws.close(1012, "Server restarting");
+      } catch {
+        // Ignore errors while shutting down sockets
+      }
+    }
+    wss.close();
+  }
+
   httpServer.on("close", () => {
     clearInterval(heartbeat);
     httpServer.off("upgrade", onUpgrade);
     wss.close();
   });
 
-  return { wss, manager, hasSupabase: Boolean(store) };
+  return { wss, manager, hasSupabase: Boolean(store), closeAllConnections };
 }

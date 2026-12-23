@@ -349,8 +349,11 @@ export function syncSettingsUI(el: HudElements, settings: AppSettings): void {
 
 export function syncRoomUI(el: HudElements, room: RoomState): void {
   const inRoom = Boolean(room.code);
+  const isConnecting = room.transport === "connecting";
+  const isReconnecting = room.transport === "reconnecting";
+
   el.watchTogetherBtn.classList.toggle("live-room", inRoom);
-  el.statusDot.classList.toggle("live", inRoom);
+  el.statusDot.classList.toggle("live", inRoom && room.transport === "online");
   el.reactionPickerBtn.classList.toggle("visible", inRoom);
   if (!inRoom) {
     el.reactionPopover.classList.remove("open");
@@ -358,9 +361,15 @@ export function syncRoomUI(el: HudElements, room: RoomState): void {
   }
 
   if (inRoom && room.code) {
-    el.watchTogetherLabel.textContent = room.isSpecial
-      ? `★ ${room.code} • ${room.members.length} คน`
-      : `ห้อง ${room.code} • ${room.members.length} คน`;
+    if (isReconnecting) {
+      el.watchTogetherLabel.textContent = room.isSpecial
+        ? `★ ${room.code} • กำลังต่อใหม่...`
+        : `ห้อง ${room.code} • กำลังต่อใหม่...`;
+    } else {
+      el.watchTogetherLabel.textContent = room.isSpecial
+        ? `★ ${room.code} • ${room.members.length} คน`
+        : `ห้อง ${room.code} • ${room.members.length} คน`;
+    }
     el.roomSetupView.style.display = "none";
     el.roomActiveView.style.display = "flex";
     el.activeRoomCode.textContent = room.code;
@@ -368,10 +377,20 @@ export function syncRoomUI(el: HudElements, room: RoomState): void {
       ? "ห้องพิเศษถาวร ✨ โคมข้อความที่ปล่อยไว้จะลอยรอให้เพื่อนเข้ามาเห็นเสมอ"
       : "ส่งรหัสหรือลิงก์ด้านล่างให้เพื่อนเข้ามาชมพลุด้วยกันได้เลย";
     el.memberCountLabel.textContent = `กำลังชมอยู่ด้วยกัน (${room.members.length} คน)`;
-    el.transportBadge.textContent =
-      room.transport === "online"
-        ? "● เชื่อมต่อสดออนไลน์ (WebSocket)"
-        : "● โหมดซิงก์หลายแท็บในเครื่อง";
+
+    let badgeText = "● ขาดการเชื่อมต่อ";
+    if (room.transport === "online") {
+      badgeText = "● เชื่อมต่อสดออนไลน์ (WebSocket)";
+    } else if (room.transport === "reconnecting") {
+      badgeText = "● กำลังเชื่อมต่อห้องใหม่...";
+    } else if (room.transport === "connecting") {
+      badgeText = "● กำลังเชื่อมต่อเซิร์ฟเวอร์...";
+    } else if (room.transport === "local-tabs") {
+      badgeText = "● โหมดซิงก์หลายแท็บในเครื่อง";
+    }
+    el.transportBadge.textContent = badgeText;
+    el.transportBadge.classList.toggle("reconnecting", isReconnecting || isConnecting);
+    el.transportBadge.classList.toggle("offline", room.transport === "none");
 
     el.memberList.innerHTML = "";
     room.members.forEach((m) => {
@@ -381,9 +400,13 @@ export function syncRoomUI(el: HudElements, room: RoomState): void {
       el.memberList.appendChild(chip);
     });
   } else {
-    el.watchTogetherLabel.textContent = "ดูพร้อมเพื่อน";
+    el.watchTogetherLabel.textContent = isConnecting ? "กำลังเชื่อมต่อ..." : "ดูพร้อมเพื่อน";
     el.roomSetupView.style.display = "flex";
     el.roomActiveView.style.display = "none";
+    el.createRoomConfirmBtn.disabled = isConnecting;
+    el.joinRoomConfirmBtn.disabled = isConnecting;
+    el.createRoomConfirmBtn.textContent = isConnecting ? "กำลังเชื่อมต่อ..." : "สร้างห้องชมพลุเลย";
+    el.joinRoomConfirmBtn.textContent = isConnecting ? "กำลังเชื่อมต่อ..." : "เข้าห้องกับเพื่อน";
   }
 }
 

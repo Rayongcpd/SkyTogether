@@ -35,8 +35,36 @@ export interface RoomClientCallbacks {
   onToast: (message: string) => void;
 }
 
+export interface RoomClientOptions {
+  WebSocketImpl?: typeof WebSocket;
+  wsUrl?: string;
+  protocol?: string;
+  attemptTimeoutMs?: number;
+  retryDelaysMs?: number[];
+  reconnectDelaysMs?: number[];
+  keepaliveIntervalMs?: number;
+  zombieThresholdMs?: number;
+  wakePingTimeoutMs?: number;
+}
+
+interface DesiredRoom {
+  code: string;
+  name: string;
+  destinationId: DestinationId;
+}
+
 const CHANNEL_NAME = "skytogether-room-v1";
 const CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+const DEFAULT_ATTEMPT_TIMEOUT_MS = 10_000;
+const DEFAULT_RETRY_DELAYS_MS = [1200, 2000, 3000];
+const DEFAULT_RECONNECT_DELAYS_MS = [1000, 2000, 4000, 6000, 8000];
+const DEFAULT_KEEPALIVE_INTERVAL_MS = 25_000;
+const DEFAULT_ZOMBIE_THRESHOLD_MS = 60_000;
+const DEFAULT_WAKE_PING_TIMEOUT_MS = 5_000;
+const SERVER_RESTART_CLOSE_CODE = 1012;
+const REPLACED_CONNECTION_CLOSE_CODE = 4000;
+const SERVER_RESTART_RECONNECT_MS = 400;
 
 function makeRandomCode(): string {
   let out = "";
@@ -44,11 +72,27 @@ function makeRandomCode(): string {
   return out;
 }
 
+function makeClientId(): string {
+  if (typeof globalThis.crypto?.randomUUID === "function") {
+    return globalThis.crypto.randomUUID();
+  }
+  return `client-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function sanitizeCode(raw: string): string {
+  return raw
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, "")
+    .slice(0, 16);
+}
+
 function getLanternCacheKey(code: string): string {
   return `skytogether-lanterns-${code.toUpperCase()}`;
 }
 
 function loadCachedLanterns(code: string): SavedLantern[] {
+  if (typeof localStorage === "undefined") return [];
   try {
     const raw = localStorage.getItem(getLanternCacheKey(code));
     if (!raw) return [];
@@ -70,6 +114,7 @@ function loadCachedLanterns(code: string): SavedLantern[] {
 }
 
 function saveCachedLanterns(code: string, lanterns: SavedLantern[]): void {
+  if (typeof localStorage === "undefined") return;
   try {
     localStorage.setItem(getLanternCacheKey(code), JSON.stringify(lanterns.slice(-30)));
   } catch {
@@ -77,15 +122,33 @@ function saveCachedLanterns(code: string, lanterns: SavedLantern[]): void {
   }
 }
 
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    globalThis.setTimeout(resolve, ms);
+  });
+}
+
 /**
- * Watch Together client using WebSocket `/ws` with BroadcastChannel fallback.
+ * Watch Together client using WebSocket `/ws` with cold-start retry,
+ * automatic reconnect, zombie-socket detection, and `file://` BroadcastChannel fallback.
  * Normal visitors create/join random rooms; entering the server-configured
  * `SPECIAL_ROOM_CODE` automatically unlocks a permanent room with saved lanterns.
  */
 export class RoomClient {
   private cb: RoomClientCallbacks;
+  private options: RoomClientOptions;
+  private readonly clientId: string;
   private ws: WebSocket | null = null;
-  private keepaliveTimer: number | null = null;
+  private connectPromise: Promise<boolean> | null = null;
+  private connectGeneration = 0;
+  private activeConnectGeneration = 0;
+  private keepaliveTimer: ReturnType<typeof setInterval> | null = null;
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private wakePingTimer: ReturnType<typeof setTimeout> | null = null;
+  private lastServerActivityAt = 0;
+  private desiredRoom: DesiredRoom | null = null;
+  private reconnectAttempt = 0;
+  private isReconnectingJoin = false;
   private channel: BroadcastChannel | null = null;
   private state: RoomState = {
     code: null,
@@ -98,9 +161,32 @@ export class RoomClient {
   private lanterns: SavedLantern[] = [];
   private displayName = "เพื่อน";
   private lastDest: DestinationId = "rayong";
+  private readonly handleVisibilityChange: () => void;
+  private readonly handleBrowserOnline: () => void;
 
-  constructor(cb: RoomClientCallbacks) {
+  constructor(cb: RoomClientCallbacks, options: RoomClientOptions = {}) {
     this.cb = cb;
+    this.options = options;
+    this.clientId = makeClientId();
+
+    this.handleVisibilityChange = () => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      this.handleWakeCheck();
+    };
+    this.handleBrowserOnline = () => {
+      this.handleWakeCheck();
+    };
+
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", this.handleVisibilityChange);
+    }
+    if (typeof window !== "undefined") {
+      window.addEventListener("online", this.handleBrowserOnline);
+    }
+  }
+
+  getClientId(): string {
+    return this.clientId;
   }
 
   getState(): RoomState {
@@ -109,6 +195,31 @@ export class RoomClient {
 
   getLanterns(): SavedLantern[] {
     return this.lanterns;
+  }
+
+  private getWsCtor(): typeof WebSocket | undefined {
+    return this.options.WebSocketImpl ?? (typeof WebSocket !== "undefined" ? WebSocket : undefined);
+  }
+
+  private getOpenState(): number {
+    return this.getWsCtor()?.OPEN ?? 1;
+  }
+
+  private isWsOpen(ws: WebSocket | null): ws is WebSocket {
+    return Boolean(ws && ws.readyState === this.getOpenState());
+  }
+
+  private isFileProtocol(): boolean {
+    const protocol =
+      this.options.protocol ?? (typeof window !== "undefined" ? window.location.protocol : "https:");
+    return protocol === "file:";
+  }
+
+  private getWsUrl(): string {
+    if (this.options.wsUrl) return this.options.wsUrl;
+    if (typeof window === "undefined") return "ws://localhost/ws";
+    const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
+    return `${proto}//${window.location.host}/ws`;
   }
 
   private emitState(): void {
@@ -125,83 +236,276 @@ export class RoomClient {
 
   private startKeepalive(): void {
     this.stopKeepalive();
-    this.keepaliveTimer = window.setInterval(() => {
-      if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+    const intervalMs = this.options.keepaliveIntervalMs ?? DEFAULT_KEEPALIVE_INTERVAL_MS;
+    const zombieMs = this.options.zombieThresholdMs ?? DEFAULT_ZOMBIE_THRESHOLD_MS;
+
+    this.keepaliveTimer = globalThis.setInterval(() => {
+      if (!this.isWsOpen(this.ws)) return;
+      if (Date.now() - this.lastServerActivityAt > zombieMs) {
         try {
-          this.ws.send(JSON.stringify({ type: "ping" }));
+          this.ws.close();
         } catch {
-          // Ignore transient send error
+          // Ignore close errors
         }
+        return;
       }
-    }, 25_000);
+      try {
+        this.ws.send(JSON.stringify({ type: "ping" }));
+      } catch {
+        // Ignore transient send error
+      }
+    }, intervalMs);
   }
 
   private stopKeepalive(): void {
     if (this.keepaliveTimer !== null) {
-      window.clearInterval(this.keepaliveTimer);
+      globalThis.clearInterval(this.keepaliveTimer);
       this.keepaliveTimer = null;
     }
   }
 
-  private getWsUrl(): string {
-    const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-    return `${proto}//${window.location.host}/ws`;
+  private clearReconnectTimer(): void {
+    if (this.reconnectTimer !== null) {
+      globalThis.clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
   }
 
-  private connectWs(): Promise<boolean> {
-    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+  private clearWakePingTimer(): void {
+    if (this.wakePingTimer !== null) {
+      globalThis.clearTimeout(this.wakePingTimer);
+      this.wakePingTimer = null;
+    }
+  }
+
+  private handleWakeCheck(): void {
+    if (!this.desiredRoom) return;
+    if (!this.isWsOpen(this.ws)) {
+      this.clearReconnectTimer();
+      void this.attemptReconnect();
+      return;
+    }
+    try {
+      this.ws.send(JSON.stringify({ type: "ping" }));
+    } catch {
+      try {
+        this.ws.close();
+      } catch {
+        // Ignore
+      }
+      return;
+    }
+    this.clearWakePingTimer();
+    const timeoutMs = this.options.wakePingTimeoutMs ?? DEFAULT_WAKE_PING_TIMEOUT_MS;
+    this.wakePingTimer = globalThis.setTimeout(() => {
+      this.wakePingTimer = null;
+      if (this.isWsOpen(this.ws)) {
+        try {
+          this.ws.close();
+        } catch {
+          // Ignore
+        }
+      }
+    }, timeoutMs);
+  }
+
+  private connectWs(generation: number): Promise<boolean> {
+    if (this.isWsOpen(this.ws)) {
       return Promise.resolve(true);
     }
+    if (this.connectPromise) {
+      this.activeConnectGeneration = generation;
+      return this.connectPromise;
+    }
 
-    return new Promise((resolve) => {
+    const WsCtor = this.getWsCtor();
+    if (!WsCtor) {
+      return Promise.resolve(false);
+    }
+
+    this.activeConnectGeneration = generation;
+    const attemptTimeoutMs = this.options.attemptTimeoutMs ?? DEFAULT_ATTEMPT_TIMEOUT_MS;
+
+    const promise = new Promise<boolean>((resolve) => {
       let settled = false;
+      let opened = false;
+      let ws: WebSocket;
+
       const done = (ok: boolean) => {
         if (settled) return;
         settled = true;
+        if (this.connectPromise === promise) {
+          this.connectPromise = null;
+        }
         resolve(ok);
       };
 
       try {
-        const ws = new WebSocket(this.getWsUrl());
-        const timeout = window.setTimeout(() => {
-          ws.close();
-          done(false);
-        }, 4000);
-
-        ws.addEventListener("open", () => {
-          window.clearTimeout(timeout);
-          this.ws = ws;
-          this.startKeepalive();
-          done(true);
-        });
-
-        ws.addEventListener("message", (ev) => {
-          this.handleServerMessage(ev.data);
-        });
-
-        ws.addEventListener("close", () => {
-          if (this.ws === ws) {
-            this.ws = null;
-            this.stopKeepalive();
-          }
-          if (this.state.transport === "online" && this.state.code) {
-            this.state.transport = "none";
-            this.emitState();
-            this.cb.onToast("การเชื่อมต่อห้องขาดหาย");
-          }
-        });
-
-        ws.addEventListener("error", () => {
-          window.clearTimeout(timeout);
-          done(false);
-        });
+        ws = new WsCtor(this.getWsUrl());
       } catch {
         done(false);
+        return;
       }
+
+      const timeout = globalThis.setTimeout(() => {
+        try {
+          ws.close();
+        } catch {
+          // Ignore
+        }
+        done(false);
+      }, attemptTimeoutMs);
+
+      ws.addEventListener("open", () => {
+        globalThis.clearTimeout(timeout);
+        if (this.activeConnectGeneration !== this.connectGeneration) {
+          try {
+            ws.close();
+          } catch {
+            // Ignore
+          }
+          done(false);
+          return;
+        }
+        opened = true;
+        this.ws = ws;
+        this.lastServerActivityAt = Date.now();
+        this.startKeepalive();
+        done(true);
+      });
+
+      ws.addEventListener("message", (ev) => {
+        this.handleServerMessage((ev as MessageEvent).data);
+      });
+
+      ws.addEventListener("close", (ev) => {
+        globalThis.clearTimeout(timeout);
+        if (!opened) {
+          done(false);
+          return;
+        }
+        if (this.ws !== ws) return;
+
+        this.ws = null;
+        this.stopKeepalive();
+        this.clearWakePingTimer();
+
+        const closeCode = typeof (ev as CloseEvent)?.code === "number" ? (ev as CloseEvent).code : 1000;
+        if (closeCode === REPLACED_CONNECTION_CLOSE_CODE) {
+          this.desiredRoom = null;
+          this.isReconnectingJoin = false;
+          this.clearReconnectTimer();
+          return;
+        }
+
+        if (this.desiredRoom) {
+          const wasOnline = this.state.transport === "online";
+          this.state.transport = "reconnecting";
+          this.emitState();
+          if (wasOnline) {
+            this.cb.onToast("การเชื่อมต่อขาดหาย กำลังเชื่อมต่อกลับเข้าห้อง...");
+          }
+          this.scheduleReconnect(closeCode === SERVER_RESTART_CLOSE_CODE ? SERVER_RESTART_RECONNECT_MS : undefined);
+        } else if (this.state.transport === "online" && this.state.code) {
+          this.state.transport = "none";
+          this.emitState();
+          this.cb.onToast("การเชื่อมต่อห้องขาดหาย");
+        }
+      });
+
+      ws.addEventListener("error", () => {
+        globalThis.clearTimeout(timeout);
+        if (!opened) {
+          done(false);
+        }
+      });
     });
+
+    this.connectPromise = promise;
+    return promise;
+  }
+
+  private async connectWsWithRetry(generation: number): Promise<boolean> {
+    const retryDelays = this.options.retryDelaysMs ?? DEFAULT_RETRY_DELAYS_MS;
+    const totalAttempts = 1 + retryDelays.length;
+
+    for (let attempt = 0; attempt < totalAttempts; attempt++) {
+      if (generation !== this.connectGeneration) return false;
+      if (attempt === 1) {
+        this.cb.onToast("เซิร์ฟเวอร์กำลังตื่น กรุณารอสักครู่...");
+      }
+      const ok = await this.connectWs(generation);
+      if (ok) return true;
+      if (generation !== this.connectGeneration) return false;
+      if (attempt < retryDelays.length) {
+        await sleep(retryDelays[attempt]);
+      }
+    }
+    return false;
+  }
+
+  private scheduleReconnect(overrideDelayMs?: number): void {
+    this.clearReconnectTimer();
+    if (!this.desiredRoom) return;
+
+    const delays = this.options.reconnectDelaysMs ?? DEFAULT_RECONNECT_DELAYS_MS;
+    const delayMs = overrideDelayMs ?? delays[Math.min(this.reconnectAttempt, delays.length - 1)];
+
+    this.reconnectTimer = globalThis.setTimeout(() => {
+      this.reconnectTimer = null;
+      void this.attemptReconnect();
+    }, delayMs);
+  }
+
+  private async attemptReconnect(): Promise<void> {
+    const target = this.desiredRoom;
+    if (!target) return;
+
+    const generation = this.connectGeneration;
+    const ok = await this.connectWs(generation);
+    if (generation !== this.connectGeneration || !this.desiredRoom) return;
+
+    if (!ok || !this.isWsOpen(this.ws)) {
+      this.reconnectAttempt++;
+      this.scheduleReconnect();
+      return;
+    }
+
+    this.isReconnectingJoin = true;
+    try {
+      this.ws.send(
+        JSON.stringify({
+          type: "join_room",
+          code: this.desiredRoom.code,
+          name: this.displayName,
+          destinationId: this.lastDest,
+          clientId: this.clientId
+        })
+      );
+    } catch {
+      this.isReconnectingJoin = false;
+      this.reconnectAttempt++;
+      this.scheduleReconnect();
+    }
+  }
+
+  private resetToIdleState(): void {
+    this.state = {
+      code: null,
+      memberId: null,
+      members: [],
+      transport: "none",
+      destinationId: this.lastDest,
+      isSpecial: false
+    };
+    this.setLanterns([], false);
+    this.emitState();
   }
 
   private handleServerMessage(raw: unknown): void {
+    this.lastServerActivityAt = Date.now();
+    this.clearWakePingTimer();
+
     if (typeof raw !== "string") return;
     let msg: Record<string, unknown>;
     try {
@@ -211,9 +515,17 @@ export class RoomClient {
     }
 
     switch (msg.type) {
+      case "pong": {
+        break;
+      }
       case "room_joined": {
         const code = String(msg.code ?? "");
         const isSpecial = Boolean(msg.isSpecial);
+        const wasReconnect = this.isReconnectingJoin;
+        this.isReconnectingJoin = false;
+        this.reconnectAttempt = 0;
+        this.clearReconnectTimer();
+
         this.state = {
           code,
           memberId: String(msg.memberId ?? ""),
@@ -222,6 +534,11 @@ export class RoomClient {
           destinationId: (msg.destinationId as DestinationId) ?? this.lastDest,
           isSpecial,
           autoShow: Boolean(msg.autoShow)
+        };
+        this.desiredRoom = {
+          code,
+          name: this.displayName,
+          destinationId: this.state.destinationId
         };
         this.emitState();
 
@@ -240,10 +557,18 @@ export class RoomClient {
               this.setLanterns(serverLanterns, true);
             }
           }
-          this.cb.onToast(`เข้าห้องพิเศษ ${code} เรียบร้อยแล้ว ✨`);
+          this.cb.onToast(
+            wasReconnect ? `เชื่อมต่อกลับเข้าห้อง ${code} แล้ว ✨` : `เข้าห้องพิเศษ ${code} เรียบร้อยแล้ว ✨`
+          );
         } else {
           this.setLanterns([], false);
-          this.cb.onToast(msg.created ? `สร้างห้อง ${code} สำเร็จแล้ว` : `เข้าห้อง ${code} เรียบร้อยแล้ว`);
+          this.cb.onToast(
+            wasReconnect
+              ? `เชื่อมต่อกลับเข้าห้อง ${code} แล้ว ✨`
+              : msg.created
+                ? `สร้างห้อง ${code} สำเร็จแล้ว`
+                : `เข้าห้อง ${code} เรียบร้อยแล้ว`
+          );
         }
 
         if (this.state.destinationId !== this.lastDest && !msg.created) {
@@ -266,22 +591,18 @@ export class RoomClient {
         break;
       }
       case "room_left": {
-        this.state = {
-          code: null,
-          memberId: null,
-          members: [],
-          transport: "none",
-          destinationId: this.lastDest,
-          isSpecial: false
-        };
-        this.setLanterns([], false);
-        this.emitState();
+        this.desiredRoom = null;
+        this.isReconnectingJoin = false;
+        this.reconnectAttempt = 0;
+        this.clearReconnectTimer();
+        this.resetToIdleState();
         break;
       }
       case "destination_changed": {
         const destId = msg.destinationId as DestinationId;
         this.state.destinationId = destId;
         this.lastDest = destId;
+        if (this.desiredRoom) this.desiredRoom.destinationId = destId;
         this.cb.onDestination({
           destinationId: destId,
           byName: String(msg.byName ?? "เพื่อน")
@@ -386,6 +707,13 @@ export class RoomClient {
         break;
       }
       case "error": {
+        if (msg.code === "ROOM_NOT_FOUND" || msg.code === "INVALID_CODE") {
+          this.desiredRoom = null;
+          this.isReconnectingJoin = false;
+          this.reconnectAttempt = 0;
+          this.clearReconnectTimer();
+          this.resetToIdleState();
+        }
         this.cb.onToast(String(msg.message ?? "เกิดข้อผิดพลาด"));
         break;
       }
@@ -537,24 +865,48 @@ export class RoomClient {
     this.displayName = name.trim() || "เพื่อน";
     this.lastDest = destinationId;
 
-    const ok = await this.connectWs();
-    if (ok && this.ws) {
+    if (this.isFileProtocol()) {
+      this.enableLocalChannel(makeRandomCode(), this.displayName, destinationId);
+      return;
+    }
+
+    this.clearReconnectTimer();
+    this.isReconnectingJoin = false;
+    this.reconnectAttempt = 0;
+    const generation = ++this.connectGeneration;
+
+    if (!this.state.code) {
+      this.state.transport = "connecting";
+      this.emitState();
+    }
+
+    const ok = await this.connectWsWithRetry(generation);
+    if (generation !== this.connectGeneration) return;
+
+    if (ok && this.isWsOpen(this.ws)) {
       this.closeLocalChannel();
       this.ws.send(
         JSON.stringify({
           type: "create_room",
           name: this.displayName,
-          destinationId
+          destinationId,
+          clientId: this.clientId
         })
       );
       return;
     }
 
-    this.enableLocalChannel(makeRandomCode(), this.displayName, destinationId);
+    this.desiredRoom = null;
+    this.state.transport = "none";
+    if (!this.state.code) {
+      this.state.code = null;
+    }
+    this.emitState();
+    this.cb.onToast("ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ห้องได้ กรุณาลองใหม่อีกครั้ง");
   }
 
   async joinRoom(code: string, name: string, destinationId: DestinationId): Promise<void> {
-    const cleanCode = code.trim().toUpperCase();
+    const cleanCode = sanitizeCode(code);
     if (cleanCode.length < 4) {
       this.cb.onToast("กรุณากรอกรหัสห้องให้ถูกต้อง");
       return;
@@ -562,46 +914,69 @@ export class RoomClient {
     this.displayName = name.trim() || "เพื่อน";
     this.lastDest = destinationId;
 
-    const ok = await this.connectWs();
-    if (ok && this.ws) {
+    if (this.isFileProtocol()) {
+      this.enableLocalChannel(cleanCode, this.displayName, destinationId);
+      return;
+    }
+
+    this.clearReconnectTimer();
+    this.isReconnectingJoin = false;
+    this.reconnectAttempt = 0;
+    this.desiredRoom = { code: cleanCode, name: this.displayName, destinationId };
+    const generation = ++this.connectGeneration;
+
+    if (!this.state.code) {
+      this.state.transport = "connecting";
+      this.emitState();
+    }
+
+    const ok = await this.connectWsWithRetry(generation);
+    if (generation !== this.connectGeneration) return;
+
+    if (ok && this.isWsOpen(this.ws)) {
       this.closeLocalChannel();
       this.ws.send(
         JSON.stringify({
           type: "join_room",
           code: cleanCode,
           name: this.displayName,
-          destinationId
+          destinationId,
+          clientId: this.clientId
         })
       );
       return;
     }
 
-    this.enableLocalChannel(cleanCode, this.displayName, destinationId);
+    this.desiredRoom = null;
+    this.state.transport = "none";
+    if (!this.state.code) {
+      this.state.code = null;
+    }
+    this.emitState();
+    this.cb.onToast("ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ห้องได้ กรุณาลองใหม่อีกครั้ง");
   }
 
   leaveRoom(): void {
-    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+    this.connectGeneration++;
+    this.desiredRoom = null;
+    this.isReconnectingJoin = false;
+    this.reconnectAttempt = 0;
+    this.clearReconnectTimer();
+    this.clearWakePingTimer();
+    if (this.isWsOpen(this.ws)) {
       this.ws.send(JSON.stringify({ type: "leave_room" }));
     }
     this.stopKeepalive();
     this.closeLocalChannel();
-    this.state = {
-      code: null,
-      memberId: null,
-      members: [],
-      transport: "none",
-      destinationId: this.lastDest,
-      isSpecial: false
-    };
-    this.setLanterns([], false);
-    this.emitState();
+    this.resetToIdleState();
     this.cb.onToast("ออกจากห้องแล้ว");
   }
 
   updateName(name: string): void {
     const clean = name.trim() || "เพื่อน";
     this.displayName = clean;
-    if (this.state.transport === "online" && this.ws && this.ws.readyState === WebSocket.OPEN) {
+    if (this.desiredRoom) this.desiredRoom.name = clean;
+    if (this.state.transport === "online" && this.isWsOpen(this.ws)) {
       this.ws.send(JSON.stringify({ type: "update_name", name: clean }));
     } else if (this.state.memberId) {
       this.state.members = this.state.members.map((m) =>
@@ -613,7 +988,7 @@ export class RoomClient {
 
   private emit(payload: Record<string, unknown>): void {
     if (!this.state.code) return;
-    if (this.state.transport === "online" && this.ws && this.ws.readyState === WebSocket.OPEN) {
+    if (this.state.transport === "online" && this.isWsOpen(this.ws)) {
       this.ws.send(JSON.stringify(payload));
     } else if (this.state.transport === "local-tabs" && this.channel) {
       this.channel.postMessage({
@@ -628,6 +1003,7 @@ export class RoomClient {
   sendDestination(destinationId: DestinationId): void {
     this.lastDest = destinationId;
     this.state.destinationId = destinationId;
+    if (this.desiredRoom) this.desiredRoom.destinationId = destinationId;
     this.emit({ type: "switch_destination", destinationId });
   }
 
@@ -695,11 +1071,27 @@ export class RoomClient {
   }
 
   dispose(): void {
+    this.connectGeneration++;
+    this.desiredRoom = null;
+    this.isReconnectingJoin = false;
     this.stopKeepalive();
+    this.clearReconnectTimer();
+    this.clearWakePingTimer();
     this.closeLocalChannel();
+    if (typeof document !== "undefined") {
+      document.removeEventListener("visibilitychange", this.handleVisibilityChange);
+    }
+    if (typeof window !== "undefined") {
+      window.removeEventListener("online", this.handleBrowserOnline);
+    }
     if (this.ws) {
-      this.ws.close();
+      const ws = this.ws;
       this.ws = null;
+      try {
+        ws.close();
+      } catch {
+        // Ignore
+      }
     }
   }
 }

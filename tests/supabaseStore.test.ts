@@ -77,6 +77,32 @@ describe("Supabase persistence store", () => {
     expect(loaded.destinationId).toBe("dubai");
     expect(loaded.lanterns.map((l: { text: string }) => l.text)).toEqual(["แรกสุด", "ล่าสุด"]);
 
+    // Preserves shark tint when loading from Supabase
+    const sharkFetch = vi.fn(async (url: string) => {
+      if (url.includes("/sky_rooms?")) {
+        return new Response(JSON.stringify([{ destination_id: "rayong" }]), { status: 200 });
+      }
+      return new Response(
+        JSON.stringify([
+          {
+            id: "44444444-4444-4444-4444-444444444444",
+            text: "ฉลามน่ารัก",
+            tint: "shark",
+            sender_name: "Fin",
+            created_at: "2026-12-22T16:00:00.000Z"
+          }
+        ]),
+        { status: 200 }
+      );
+    });
+    const sharkStore = createSupabaseStore({
+      url: "https://demo.supabase.co",
+      key: "sb_secret_demo",
+      fetchImpl: sharkFetch
+    });
+    const sharkLoaded = await sharkStore.loadRoom("VIP999", 30);
+    expect(sharkLoaded.lanterns[0].tint).toBe("shark");
+
     await store.insertLantern("VIP999", {
       id: "33333333-3333-3333-3333-333333333333",
       text: "hello",

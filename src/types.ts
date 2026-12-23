@@ -159,7 +159,7 @@ export interface RoomState {
   code: string | null;
   memberId: string | null;
   members: RoomMember[];
-  transport: "none" | "online" | "local-tabs";
+  transport: "none" | "connecting" | "online" | "reconnecting" | "local-tabs";
   destinationId: DestinationId;
   isSpecial?: boolean;
   autoShow?: boolean;

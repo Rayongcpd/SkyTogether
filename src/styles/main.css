@@ -530,6 +530,12 @@ input:focus-visible {
   box-shadow: 0 0 18px rgba(255, 196, 84, 0.24);
 }
 
+.btn-gold:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
 .btn-ghost {
   appearance: none;
   border: 1px solid rgba(255, 255, 255, 0.14);
@@ -1148,6 +1154,18 @@ input:focus-visible {
   border: 1px solid rgba(72, 245, 181, 0.32);
   color: #bfffdf;
   align-self: flex-start;
+}
+
+.transport-badge.reconnecting {
+  background: rgba(255, 198, 92, 0.14);
+  border-color: rgba(255, 198, 92, 0.38);
+  color: #ffe3a8;
+}
+
+.transport-badge.offline {
+  background: rgba(255, 110, 130, 0.14);
+  border-color: rgba(255, 110, 130, 0.38);
+  color: #ffc2cc;
 }
 
 .member-list {

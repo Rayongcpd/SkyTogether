@@ -460,4 +460,167 @@ describe("Watch Together room manager", () => {
       xNorm: 0.45
     });
   });
+
+  it("deduplicates special-room members by clientId, closes replaced socket with 4000, and avoids duplicate join toast", () => {
+    const manager = createRoomManager({ specialRoomCode: "VIP999", cleanupGraceMs: 0 });
+    const closedCodes: number[] = [];
+    const firstSock = {
+      readyState: 1,
+      sent: [] as Record<string, unknown>[],
+      send(raw: string) {
+        this.sent.push(JSON.parse(raw));
+      },
+      close(code?: number) {
+        this.readyState = 3;
+        closedCodes.push(code ?? 1000);
+      }
+    };
+    const peerSock = makeFakeSocket();
+    const secondSock = makeFakeSocket();
+
+    manager.handleMessage(firstSock, JSON.stringify({
+      type: "join_room",
+      code: "VIP999",
+      name: "Alice",
+      clientId: "client-alice"
+    }));
+    manager.handleMessage(peerSock, JSON.stringify({
+      type: "join_room",
+      code: "VIP999",
+      name: "Bob",
+      clientId: "client-bob"
+    }));
+    expect(manager.getRoom("VIP999")?.members).toHaveLength(2);
+
+    // Same clientId reconnects on a new socket before old socket closes
+    manager.handleMessage(secondSock, JSON.stringify({
+      type: "join_room",
+      code: "VIP999",
+      name: "Alice",
+      clientId: "client-alice"
+    }));
+
+    expect(closedCodes).toEqual([4000]);
+    expect(manager.getRoom("VIP999")?.members).toHaveLength(2);
+    const peerUpdate = peerSock.sent.at(-1);
+    expect(peerUpdate?.type).toBe("room_state");
+    expect(peerUpdate?.joinedName).toBeUndefined();
+    expect((peerUpdate?.members as unknown[])).toHaveLength(2);
+  });
+
+  it("does not add a closed socket after async hydration finishes and retries failed hydration", async () => {
+    let calls = 0;
+    const mockStore = {
+      async loadRoom() {
+        calls++;
+        await new Promise((r) => setTimeout(r, 15));
+        if (calls === 1) return null; // transient failure
+        return {
+          destinationId: "fuji",
+          lanterns: [
+            {
+              id: "aaaa1111-1111-1111-1111-111111111111",
+              text: "retry ok",
+              tint: "shark",
+              senderName: "Alice",
+              createdAt: 1797950000000
+            }
+          ]
+        };
+      },
+      async saveDestination() {},
+      async insertLantern() {},
+      async upsertLanterns() {},
+      async deleteLantern() {},
+      async clearLanterns() {}
+    };
+
+    const manager = createRoomManager({
+      specialRoomCode: "VIP999",
+      store: mockStore,
+      cleanupGraceMs: 0
+    });
+
+    const ghostSock = makeFakeSocket();
+    manager.handleMessage(ghostSock, JSON.stringify({
+      type: "join_room",
+      code: "VIP999",
+      name: "Ghost",
+      clientId: "client-ghost"
+    }));
+    // Close before hydration finishes
+    ghostSock.readyState = 3;
+    await new Promise((r) => setTimeout(r, 35));
+
+    expect(manager.getRoom("VIP999")?.members ?? []).toHaveLength(0);
+    expect(ghostSock.sent).toHaveLength(0);
+
+    // Next join retries hydration because first call returned null
+    const realSock = makeFakeSocket();
+    manager.handleMessage(realSock, JSON.stringify({
+      type: "join_room",
+      code: "VIP999",
+      name: "Real",
+      clientId: "client-real"
+    }));
+    await new Promise((r) => setTimeout(r, 35));
+
+    expect(calls).toBeGreaterThanOrEqual(2);
+    expect(realSock.sent.at(-1)).toMatchObject({
+      type: "room_joined",
+      code: "VIP999",
+      destinationId: "fuji",
+      isSpecial: true,
+      lanterns: [{ text: "retry ok", tint: "shark" }]
+    });
+  });
+
+  it("treats duplicate join_room on the exact same live socket as idempotent and prunes dead sockets", () => {
+    const manager = createRoomManager({ specialRoomCode: "VIP999", cleanupGraceMs: 0 });
+    const sock1 = makeFakeSocket();
+    const deadSock = makeFakeSocket();
+
+    manager.handleMessage(sock1, JSON.stringify({
+      type: "join_room",
+      code: "VIP999",
+      name: "Alice",
+      clientId: "c1"
+    }));
+    const firstId = (sock1.sent.at(-1) as { memberId: string }).memberId;
+
+    // Duplicate join on the same socket keeps memberId and member count = 1
+    manager.handleMessage(sock1, JSON.stringify({
+      type: "join_room",
+      code: "VIP999",
+      name: "Alice",
+      clientId: "c1"
+    }));
+    expect(sock1.sent.at(-1)).toMatchObject({
+      type: "room_joined",
+      code: "VIP999",
+      memberId: firstId,
+      created: false
+    });
+    expect(manager.getRoom("VIP999")?.members).toHaveLength(1);
+
+    // Add a second member whose socket dies silently (readyState = 3)
+    manager.handleMessage(deadSock, JSON.stringify({
+      type: "join_room",
+      code: "VIP999",
+      name: "DeadPeer",
+      clientId: "c2"
+    }));
+    expect(manager.getRoom("VIP999")?.members).toHaveLength(2);
+    deadSock.readyState = 3;
+
+    // Next join/leave prunes the dead socket
+    manager.handleMessage(sock1, JSON.stringify({
+      type: "join_room",
+      code: "VIP999",
+      name: "Alice",
+      clientId: "c1"
+    }));
+    expect(manager.getRoom("VIP999")?.members).toHaveLength(1);
+    expect(manager.getRoom("VIP999")?.members[0].name).toBe("Alice");
+  });
 });

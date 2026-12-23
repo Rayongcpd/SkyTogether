@@ -65,7 +65,7 @@ export function createSupabaseStore(options = {}) {
               .map((row) => ({
                 id: String(row.id ?? ""),
                 text: String(row.text ?? ""),
-                tint: ["gold", "rose", "jade"].includes(row.tint) ? row.tint : "gold",
+                tint: ["gold", "rose", "jade", "shark"].includes(row.tint) ? row.tint : "gold",
                 senderName: String(row.sender_name ?? "เพื่อน"),
                 createdAt: row.created_at ? Date.parse(row.created_at) || Date.now() : Date.now()
               }))

@@ -64,7 +64,7 @@ const server = http.createServer((req, res) => {
   }
 });
 
-const { hasSupabase } = attachRoomServer(server);
+const { hasSupabase, closeAllConnections } = attachRoomServer(server);
 
 const serverHealthPayload = JSON.stringify({
   ok: true,
@@ -77,6 +77,7 @@ server.listen(PORT, "0.0.0.0", () => {
 
 function shutdown(signal) {
   console.log(`Received ${signal}, closing SkyTogether server...`);
+  closeAllConnections();
   server.close(() => process.exit(0));
   setTimeout(() => process.exit(0), 5000).unref();
 }
