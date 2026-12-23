@@ -7,7 +7,8 @@
   <style>
     html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #02050d; }
     .stage { position: fixed; inset: 0; width: 100%; height: 100vh; height: 100dvh; overflow: hidden; background: #02050d; }
-    #sceneCanvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+    #sceneCanvas, #webglCanvas, #overlayCanvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+    #overlayCanvas { pointer-events: none; z-index: 1; }
   </style>
   <meta name="description" content="ชมพลุสมจริงเหนือ 9 แลนด์มาร์กดังทั่วโลก พร้อมปล่อยโคมข้อความ พลุตัวอักษร นับถอยหลัง และดูพร้อมเพื่อนแบบเรียลไทม์" />
   <meta name="theme-color" content="#02050d" />
@@ -19,6 +20,8 @@
 <body>
   <main class="stage" id="stage" aria-label="SkyTogether ชมพลุรอบโลกกับเพื่อน">
     <canvas id="sceneCanvas"></canvas>
+    <canvas id="webglCanvas"></canvas>
+    <canvas id="overlayCanvas"></canvas>
     <div class="vignette"></div>
     <div class="scene-fade" id="sceneFade"></div>
 
@@ -158,6 +161,10 @@
           <button type="button" class="seg-btn" data-quality="medium">กลาง</button>
           <button type="button" class="seg-btn" data-quality="low">ประหยัด</button>
         </div>
+      </div>
+      <div class="setting-row">
+        <span>โหมด WebGL สมจริง (HDR &amp; น้ำ 3D)</span>
+        <button type="button" class="toggle-btn active" id="toggleWebGL" aria-label="เปิดปิดโหมด WebGL สมจริง"></button>
       </div>
       <div class="setting-row">
         <span>เสียงคลื่น &amp; บรรยากาศ</span>

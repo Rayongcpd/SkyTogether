@@ -14,6 +14,8 @@ import { PALETTES, SHAPES } from "../config/fireworks";
 export interface HudElements {
   stage: HTMLElement;
   canvas: HTMLCanvasElement;
+  webglCanvas: HTMLCanvasElement;
+  overlayCanvas: HTMLCanvasElement;
   sceneFade: HTMLElement;
   statusDot: HTMLElement;
   locEn: HTMLElement;
@@ -61,6 +63,7 @@ export interface HudElements {
   settingsPopover: HTMLElement;
   closeSettingsBtn: HTMLButtonElement;
   qualityGroup: HTMLElement;
+  toggleWebGL: HTMLButtonElement;
   toggleAmbience: HTMLButtonElement;
   toggleParallax: HTMLButtonElement;
   toggleShake: HTMLButtonElement;
@@ -99,6 +102,8 @@ export function getHudElements(): HudElements {
   return {
     stage: byId("stage"),
     canvas: byId("sceneCanvas"),
+    webglCanvas: byId("webglCanvas"),
+    overlayCanvas: byId("overlayCanvas"),
     sceneFade: byId("sceneFade"),
     statusDot: byId("statusDot"),
     locEn: byId("locEn"),
@@ -146,6 +151,7 @@ export function getHudElements(): HudElements {
     settingsPopover: byId("settingsPopover"),
     closeSettingsBtn: byId("closeSettingsBtn"),
     qualityGroup: byId("qualityGroup"),
+    toggleWebGL: byId("toggleWebGL"),
     toggleAmbience: byId("toggleAmbience"),
     toggleParallax: byId("toggleParallax"),
     toggleShake: byId("toggleShake"),
@@ -269,6 +275,7 @@ export function syncSettingsUI(el: HudElements, settings: AppSettings): void {
   el.qualityGroup.querySelectorAll<HTMLButtonElement>(".seg-btn").forEach((b) => {
     b.classList.toggle("active", (b.dataset.quality as QualityLevel) === settings.quality);
   });
+  el.toggleWebGL.classList.toggle("active", settings.webgl);
   el.toggleAmbience.classList.toggle("active", settings.ambience);
   el.toggleParallax.classList.toggle("active", settings.parallax);
   el.toggleShake.classList.toggle("active", settings.screenShake);

@@ -17,6 +17,7 @@ import { SkyRenderer } from "./engine/skyRenderer";
 import { FireworksEngine } from "./engine/fireworksEngine";
 import { LanternsEngine } from "./engine/lanternsEngine";
 import { WaterRenderer } from "./engine/waterRenderer";
+import { WebGLEngine } from "./engine/webgl/webglEngine";
 import { createSceneRegistry } from "./scenes";
 import { RoomClient } from "./services/roomClient";
 import {
@@ -41,6 +42,12 @@ const ctx = el.canvas.getContext("2d");
 if (!ctx) throw new Error("Canvas 2D context unavailable");
 const canvasCtx = ctx;
 
+const oCtx = el.overlayCanvas.getContext("2d");
+if (!oCtx) throw new Error("Overlay 2D context unavailable");
+const overlayCtx = oCtx;
+
+let webglEngine: WebGLEngine | null = null;
+
 const audio = new AudioEngine();
 const sky = new SkyRenderer();
 const water = new WaterRenderer();
@@ -56,7 +63,8 @@ let settings: AppSettings = {
   quality: "high",
   ambience: true,
   parallax: true,
-  screenShake: false
+  screenShake: false,
+  webgl: true
 };
 
 // Restore saved user settings safely
@@ -70,10 +78,39 @@ try {
     if (typeof parsed.ambience === "boolean") settings.ambience = parsed.ambience;
     if (typeof parsed.parallax === "boolean") settings.parallax = parsed.parallax;
     if (typeof parsed.screenShake === "boolean") settings.screenShake = parsed.screenShake;
+    if (typeof parsed.webgl === "boolean") settings.webgl = parsed.webgl;
   }
 } catch {
   // Ignore storage restrictions
 }
+
+function isWebGLActive(): boolean {
+  return Boolean(settings.webgl && webglEngine);
+}
+
+function syncCanvasVisibility(): void {
+  const active = isWebGLActive();
+  el.webglCanvas.style.display = active ? "block" : "none";
+  el.overlayCanvas.style.display = active ? "block" : "none";
+  el.canvas.style.display = active ? "none" : "block";
+}
+
+function ensureWebGL(): WebGLEngine | null {
+  if (!settings.webgl) return null;
+  if (!webglEngine) {
+    webglEngine = WebGLEngine.create(el.webglCanvas);
+    if (!webglEngine) {
+      settings.webgl = false;
+      saveSettings();
+      syncSettingsUI(el, settings);
+      showToast(el, "อุปกรณ์นี้ไม่รองรับ WebGL — ใช้โหมด Canvas 2D แทน");
+    }
+  }
+  syncCanvasVisibility();
+  return webglEngine;
+}
+
+ensureWebGL();
 
 function saveSettings(): void {
   try {
@@ -156,8 +193,18 @@ function rebuildAll(force = false): void {
   el.canvas.height = Math.floor(height * dpr);
   canvasCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
+  el.overlayCanvas.width = Math.floor(width * dpr);
+  el.overlayCanvas.height = Math.floor(height * dpr);
+  overlayCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
   const isPortraitMobile = width < 640 && height > width;
   horizonY = Math.round(height * (isPortraitMobile ? 0.62 : width < 640 ? 0.65 : 0.69));
+
+  const engine = ensureWebGL();
+  if (engine) {
+    engine.configure(width, height, horizonY, settings.quality);
+  }
+  syncCanvasVisibility();
 
   sky.init(width, height, horizonY, settings.quality);
   water.init(width, horizonY, settings.quality);
@@ -165,7 +212,8 @@ function rebuildAll(force = false): void {
   fireworks.configure(width, height, horizonY, settings.quality);
 
   // Initialize currently active scene immediately; others on switch
-  scenes[currentDestId].init(width, height, horizonY, dpr, settings.quality);
+  const sceneDpr = engine ? engine.getOffscreenDpr() : dpr;
+  scenes[currentDestId].init(width, height, horizonY, sceneDpr, settings.quality);
 }
 
 const scheduleRebuild = () => rebuildAll(false);
@@ -279,7 +327,8 @@ function switchDestination(destId: DestinationId, broadcast = true): void {
   el.sceneFade.classList.add("active");
   window.setTimeout(() => {
     currentDestId = destId;
-    scenes[currentDestId].init(width, height, horizonY, dpr, settings.quality);
+    const sceneDpr = isWebGLActive() && webglEngine ? webglEngine.getOffscreenDpr() : dpr;
+    scenes[currentDestId].init(width, height, horizonY, sceneDpr, settings.quality);
     audio.setAmbientKind(dest.water.ambientSound);
     updateLocationHeader(el, currentDestId);
     syncDockActiveStates(el, currentDestId, selectedShape, selectedPalette);
@@ -440,12 +489,19 @@ function toggleSound(): void {
 function captureSnapshot(): void {
   const dest = getDestination(currentDestId);
   const out = document.createElement("canvas");
-  out.width = el.canvas.width;
-  out.height = el.canvas.height;
+  out.width = Math.floor(width * dpr);
+  out.height = Math.floor(height * dpr);
   const octx = out.getContext("2d");
   if (!octx) return;
 
-  octx.drawImage(el.canvas, 0, 0);
+  if (isWebGLActive() && webglEngine) {
+    // Re-render synchronously right before capture because preserveDrawingBuffer is false
+    webglEngine.renderNow();
+    octx.drawImage(el.webglCanvas, 0, 0, out.width, out.height);
+    octx.drawImage(el.overlayCanvas, 0, 0, out.width, out.height);
+  } else {
+    octx.drawImage(el.canvas, 0, 0, out.width, out.height);
+  }
 
   // Subtle photographic watermark stamp in bottom-left
   octx.save();
@@ -514,87 +570,166 @@ function renderFrame(nowMs: number): void {
       nextAutoAt = timeSec + rand(1.15, 2.30);
     }
 
-    const sc: SceneContext = {
-      ctx: canvasCtx,
-      width,
-      height,
-      horizonY,
-      timeSec,
-      dpr,
-      quality: settings.quality,
-      parallaxX,
-      parallaxY,
-      skyFlash: fireworks.skyFlash,
-      skyFlashRgb: fireworks.skyFlashRgb,
-      skyFlashX: fireworks.skyFlashX,
-      skyFlashY: fireworks.skyFlashY,
-      lights: fireworks.getLights()
-    };
-
     // Subtle camera shake on grand bursts
     const shakeMag = settings.screenShake ? fireworks.shakeAmount * 3.8 : 0;
     const sx = shakeMag > 0.1 ? (Math.random() - 0.5) * shakeMag : 0;
     const sy = shakeMag > 0.1 ? (Math.random() - 0.5) * shakeMag : 0;
 
-    canvasCtx.save();
-    canvasCtx.translate(sx, sy);
+    if (webglEngine && settings.webgl) {
+      const upperCtx = webglEngine.getUpperContext();
+      const fgCtx = webglEngine.getForegroundContext();
+      const offDpr = webglEngine.getOffscreenDpr();
 
-    // 1. Sky, stars, photographic moon & lit clouds
-    sky.drawSky(
-      canvasCtx,
-      dest,
-      width,
-      height,
-      horizonY,
-      timeSec,
-      parallaxX,
-      parallaxY,
-      fireworks.skyFlash,
-      fireworks.skyFlashRgb,
-      fireworks.skyFlashX,
-      fireworks.skyFlashY,
-      sc.lights
-    );
-    if (currentDestId === "rayong") {
-      lanterns.drawAmbient(canvasCtx, timeSec);
+      const upperSc: SceneContext = {
+        ctx: upperCtx,
+        width,
+        height,
+        horizonY,
+        timeSec,
+        dpr: offDpr,
+        quality: settings.quality,
+        parallaxX,
+        parallaxY,
+        skyFlash: fireworks.skyFlash,
+        skyFlashRgb: fireworks.skyFlashRgb,
+        skyFlashX: fireworks.skyFlashX,
+        skyFlashY: fireworks.skyFlashY,
+        lights: fireworks.getLights()
+      };
+
+      // 1. Sky, stars, moon, clouds & horizon landmarks to offscreen upper canvas
+      upperCtx.clearRect(0, 0, width, horizonY);
+      sky.drawSky(
+        upperCtx,
+        dest,
+        width,
+        height,
+        horizonY,
+        timeSec,
+        parallaxX,
+        parallaxY,
+        fireworks.skyFlash,
+        fireworks.skyFlashRgb,
+        fireworks.skyFlashX,
+        fireworks.skyFlashY,
+        upperSc.lights
+      );
+      if (currentDestId === "rayong") {
+        lanterns.drawAmbient(upperCtx, timeSec);
+      }
+      scene.drawHorizon(upperSc);
+
+      // 2. Foreground boats / krathongs / palms / sakura branch (only upload when present)
+      const hasForeground = Boolean(scene.drawForeground);
+      if (scene.drawForeground) {
+        fgCtx.clearRect(0, 0, width, height);
+        scene.drawForeground({ ...upperSc, ctx: fgCtx });
+      }
+
+      // 3. Render Three.js HDR WebGL pipeline (GPU fireworks + reflectionRT + GLSL water + UnrealBloomPass)
+      const moon = sky.getMoonPos(dest, width, height, horizonY);
+      const waterLights = [
+        ...scene.getWaterLights(upperSc),
+        ...fireworks.getWaterLights(),
+        ...lanterns.getWaterLights(timeSec)
+      ];
+      webglEngine.renderFrame({
+        dest,
+        timeSec,
+        moonX: moon.x + parallaxX * 0.22,
+        moonR: moon.r,
+        waterLights,
+        gpuState: fireworks.getGpuState(),
+        hasForeground,
+        shakeX: sx,
+        shakeY: sy
+      });
+
+      // 4. Crisp un-bloomed Thai wish lanterns, tap ripples, sender tags & reactions on overlay canvas
+      overlayCtx.clearRect(0, 0, width, height);
+      overlayCtx.save();
+      overlayCtx.translate(sx, sy);
+      lanterns.drawWishes(overlayCtx, timeSec);
+      fireworks.drawOverlays(overlayCtx, timeSec);
+      overlayCtx.restore();
+    } else {
+      const sc: SceneContext = {
+        ctx: canvasCtx,
+        width,
+        height,
+        horizonY,
+        timeSec,
+        dpr,
+        quality: settings.quality,
+        parallaxX,
+        parallaxY,
+        skyFlash: fireworks.skyFlash,
+        skyFlashRgb: fireworks.skyFlashRgb,
+        skyFlashX: fireworks.skyFlashX,
+        skyFlashY: fireworks.skyFlashY,
+        lights: fireworks.getLights()
+      };
+
+      canvasCtx.save();
+      canvasCtx.translate(sx, sy);
+
+      // 1. Sky, stars, photographic moon & lit clouds
+      sky.drawSky(
+        canvasCtx,
+        dest,
+        width,
+        height,
+        horizonY,
+        timeSec,
+        parallaxX,
+        parallaxY,
+        fireworks.skyFlash,
+        fireworks.skyFlashRgb,
+        fireworks.skyFlashX,
+        fireworks.skyFlashY,
+        sc.lights
+      );
+      if (currentDestId === "rayong") {
+        lanterns.drawAmbient(canvasCtx, timeSec);
+      }
+
+      // 2. Horizon landmark silhouette & animations (behind fireworks/water)
+      scene.drawHorizon(sc);
+
+      // 3. Fireworks, smoke & Wish Lanterns
+      fireworks.draw(canvasCtx, timeSec);
+      lanterns.drawWishes(canvasCtx, timeSec);
+
+      // 4. Capture upper canvas for real inverted wave-displaced water reflections!
+      water.captureScene(el.canvas, width, horizonY, dpr);
+
+      // 5. Render realistic water with reflections + specular light columns
+      const moon = sky.getMoonPos(dest, width, height, horizonY);
+      const waterLights = [
+        ...scene.getWaterLights(sc),
+        ...fireworks.getWaterLights(),
+        ...lanterns.getWaterLights(timeSec)
+      ];
+      water.draw(
+        canvasCtx,
+        dest,
+        width,
+        height,
+        horizonY,
+        timeSec,
+        settings.quality,
+        moon.x + parallaxX * 0.22,
+        moon.r,
+        waterLights
+      );
+
+      // 6. Optional foreground layer (Rayong boats/chedi/beach, Fuji sakura branch, Paris/Sydney/NY boats)
+      if (scene.drawForeground) {
+        scene.drawForeground(sc);
+      }
+
+      canvasCtx.restore();
     }
-
-    // 2. Horizon landmark silhouette & animations (behind fireworks/water)
-    scene.drawHorizon(sc);
-
-    // 3. Fireworks, smoke & Wish Lanterns
-    fireworks.draw(canvasCtx, timeSec);
-    lanterns.drawWishes(canvasCtx, timeSec);
-
-    // 4. Capture upper canvas for real inverted wave-displaced water reflections!
-    water.captureScene(el.canvas, width, horizonY, dpr);
-
-    // 5. Render realistic water with reflections + specular light columns
-    const moon = sky.getMoonPos(dest, width, height, horizonY);
-    const waterLights = [
-      ...scene.getWaterLights(sc),
-      ...fireworks.getWaterLights(),
-      ...lanterns.getWaterLights(timeSec)
-    ];
-    water.draw(
-      canvasCtx,
-      dest,
-      width,
-      height,
-      horizonY,
-      timeSec,
-      settings.quality,
-      moon.x + parallaxX * 0.22,
-      moon.r,
-      waterLights
-    );
-
-    // 6. Optional foreground layer (Rayong boats/chedi/beach, Fuji sakura branch, Paris/Sydney/NY boats)
-    if (scene.drawForeground) {
-      scene.drawForeground(sc);
-    }
-
-    canvasCtx.restore();
   }
 
   requestAnimationFrame(renderFrame);
@@ -627,15 +762,19 @@ window.setInterval(() => {
   el.locClock.textContent = formatLocalTime(getDestination(currentDestId).timezone);
 }, 1000);
 
-// Pointer fireworks & drag salvo
-el.canvas.addEventListener("pointerdown", (e) => {
+// Pointer fireworks & drag salvo (supports both Canvas 2D and WebGL canvas)
+function handleCanvasPointerDown(e: PointerEvent): void {
   isPointerDown = true;
-  const rect = el.canvas.getBoundingClientRect();
+  const target = e.currentTarget as HTMLCanvasElement;
+  const rect = target.getBoundingClientRect();
   const x = e.clientX - rect.left;
   const y = Math.min(e.clientY - rect.top, horizonY * 0.72);
   launchAt(x, y);
   lastDragLaunchMs = performance.now();
-});
+}
+
+el.canvas.addEventListener("pointerdown", handleCanvasPointerDown);
+el.webglCanvas.addEventListener("pointerdown", handleCanvasPointerDown);
 
 el.stage.addEventListener("pointermove", (e) => {
   const rect = el.stage.getBoundingClientRect();
@@ -644,7 +783,7 @@ el.stage.addEventListener("pointermove", (e) => {
   targetParallaxX = clamp(-nx * 18, -12, 12);
   targetParallaxY = clamp(-ny * 8, -5, 5);
 
-  if (isPointerDown && e.target === el.canvas) {
+  if (isPointerDown && (e.target === el.canvas || e.target === el.webglCanvas)) {
     const now = performance.now();
     if (now - lastDragLaunchMs > 170) {
       const x = e.clientX - rect.left;
@@ -788,6 +927,21 @@ el.qualityGroup.querySelectorAll<HTMLButtonElement>(".seg-btn").forEach((btn) =>
     rebuildAll(true);
     showToast(el, q === "high" ? "ปรับคุณภาพกราฟิก: สูง" : q === "medium" ? "ปรับคุณภาพกราฟิก: กลาง" : "ปรับคุณภาพกราฟิก: ประหยัดพลังงาน");
   });
+});
+
+el.toggleWebGL.addEventListener("click", () => {
+  settings.webgl = !settings.webgl;
+  if (settings.webgl) {
+    ensureWebGL();
+  }
+  saveSettings();
+  syncSettingsUI(el, settings);
+  syncCanvasVisibility();
+  rebuildAll(true);
+  showToast(
+    el,
+    isWebGLActive() ? "เปิดโหมด WebGL สมจริง (HDR Bloom & น้ำ 3D)" : "สลับเป็นโหมด Canvas 2D"
+  );
 });
 
 el.toggleAmbience.addEventListener("click", () => {

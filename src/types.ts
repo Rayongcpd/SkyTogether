@@ -163,4 +163,5 @@ export interface AppSettings {
   ambience: boolean;
   parallax: boolean;
   screenShake: boolean;
+  webgl: boolean;
 }

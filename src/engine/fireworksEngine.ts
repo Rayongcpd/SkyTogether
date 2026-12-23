@@ -9,39 +9,70 @@ import type {
 import { resolvePalette, SOLID_PALETTES } from "../config/fireworks";
 import { clamp, pick, rand } from "./noise";
 
-interface Rocket {
+export interface GpuRocket {
   x: number;
   y: number;
+  palette: SolidPaletteConfig;
+  trail: { x: number; y: number }[];
+}
+
+export interface GpuParticle {
+  x: number;
+  y: number;
+  z: number;
+  age: number;
+  life: number;
+  size: number;
+  palette: SolidPaletteConfig;
+  kind: "chrysanthemum" | "peony" | "willow" | "kamuro" | "palm" | "crossette" | "spark" | "text";
+  twinklePhase: number;
+  history: { x: number; y: number }[];
+}
+
+export interface GpuSmokePuff {
+  x: number;
+  y: number;
+  r: number;
+  age: number;
+  life: number;
+  baseRgb: string;
+}
+
+export interface GpuLaunchFlash {
+  x: number;
+  y: number;
+  rgb: string;
+  age: number;
+  life: number;
+}
+
+export interface FireworksGpuState {
+  rockets: readonly GpuRocket[];
+  particles: readonly GpuParticle[];
+  smoke: readonly GpuSmokePuff[];
+  launchFlashes: readonly GpuLaunchFlash[];
+  activeLights: readonly DynamicLight[];
+}
+
+interface Rocket extends GpuRocket {
   vx: number;
   vy: number;
   g: number;
   age: number;
   maxAge: number;
   type: Exclude<FireworkShape, "random"> | "text";
-  palette: SolidPaletteConfig;
   senderName: string;
   text?: string;
   textPoints?: Array<{ dx: number; dy: number }>;
-  trail: { x: number; y: number }[];
 }
 
-interface Particle {
-  x: number;
-  y: number;
-  z: number;
+interface Particle extends GpuParticle {
   vx: number;
   vy: number;
   vz: number;
   drag: number;
   gravity: number;
-  age: number;
-  life: number;
-  size: number;
-  palette: SolidPaletteConfig;
-  kind: "chrysanthemum" | "peony" | "willow" | "kamuro" | "palm" | "crossette" | "spark" | "text";
   splitDone?: boolean;
-  twinklePhase: number;
-  history: { x: number; y: number }[];
 }
 
 interface TapRipple {
@@ -54,25 +85,13 @@ interface TapRipple {
   isRemote: boolean;
 }
 
-interface SmokePuff {
-  x: number;
-  y: number;
+interface SmokePuff extends GpuSmokePuff {
   vx: number;
   vy: number;
-  r: number;
   maxR: number;
-  age: number;
-  life: number;
-  baseRgb: string;
 }
 
-interface LaunchFlash {
-  x: number;
-  y: number;
-  rgb: string;
-  age: number;
-  life: number;
-}
+interface LaunchFlash extends GpuLaunchFlash {}
 
 interface BurstLabel {
   x: number;
@@ -1004,6 +1023,93 @@ export class FireworksEngine {
     return this.seaEmitters;
   }
 
+  /**
+   * Zero-allocation read-only snapshot for GPU WebGL fireworks rendering.
+   */
+  getGpuState(): FireworksGpuState {
+    return {
+      rockets: this.rockets,
+      particles: this.particles,
+      smoke: this.smoke,
+      launchFlashes: this.launchFlashes,
+      activeLights: this.activeLights
+    };
+  }
+
+  drawOverlays(ctx: CanvasRenderingContext2D, timeSec: number): void {
+    // 1. Target sky tap ripples (subtle for local, glowing + name tag for friends)
+    for (const rp of this.ripples) {
+      const t = clamp(rp.age / rp.life, 0, 1);
+      const easeOut = 1 - Math.pow(1 - t, 3);
+      const maxR = rp.isRemote ? 46 : 30;
+      const radius = 5 + easeOut * maxR;
+      const alpha = (1 - t) * (rp.isRemote ? 0.78 : 0.40);
+
+      ctx.save();
+      ctx.strokeStyle = `rgba(${rp.rgb}, ${alpha.toFixed(3)})`;
+      ctx.lineWidth = rp.isRemote ? 1.8 : 1.2;
+      ctx.beginPath();
+      ctx.arc(rp.x, rp.y, radius, 0, Math.PI * 2);
+      ctx.stroke();
+
+      if (rp.isRemote) {
+        ctx.strokeStyle = `rgba(255, 248, 224, ${(alpha * 0.65).toFixed(3)})`;
+        ctx.lineWidth = 1.0;
+        ctx.beginPath();
+        ctx.arc(rp.x, rp.y, Math.max(2, radius * 0.56), 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      ctx.fillStyle = `rgba(255, 252, 236, ${(alpha * 0.9).toFixed(3)})`;
+      ctx.beginPath();
+      ctx.arc(rp.x, rp.y, rp.isRemote ? 2.4 : 1.6, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (rp.isRemote && rp.senderName) {
+        ctx.font = '500 11px "Sarabun", "Noto Sans Thai", sans-serif';
+        ctx.textAlign = "center";
+        ctx.fillStyle = `rgba(255, 242, 208, ${(alpha * 1.05).toFixed(3)})`;
+        ctx.shadowColor = "rgba(0, 0, 0, 0.85)";
+        ctx.shadowBlur = 7;
+        ctx.fillText(rp.senderName, rp.x, rp.y - radius * 0.42 - 12);
+      }
+      ctx.restore();
+    }
+
+    // 2. Sender labels on friend fireworks
+    for (const bl of this.labels) {
+      const a = Math.sin((bl.age / bl.life) * Math.PI) * 0.88;
+      ctx.save();
+      ctx.font = '500 11.5px "Sarabun", "Noto Sans Thai", sans-serif';
+      ctx.textAlign = "center";
+      ctx.fillStyle = `rgba(255, 240, 200, ${a.toFixed(3)})`;
+      ctx.shadowColor = "rgba(0, 0, 0, 0.8)";
+      ctx.shadowBlur = 8;
+      ctx.fillText(bl.text, bl.x, bl.y);
+      ctx.restore();
+    }
+
+    // 3. Floating room emoji reactions
+    for (const rx of this.reactions) {
+      const t = rx.age / rx.life;
+      const a = Math.sin(clamp(t, 0, 1) * Math.PI);
+      const x = rx.x + Math.sin(timeSec * 2.5 + rx.phase) * 16;
+      ctx.save();
+      ctx.globalAlpha = clamp(a, 0, 1);
+      ctx.font = "28px sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(rx.emoji, x, rx.y);
+      if (rx.senderName) {
+        ctx.font = '400 11px "Sarabun", "Noto Sans Thai", sans-serif';
+        ctx.fillStyle = "#fff4d8";
+        ctx.shadowColor = "rgba(0,0,0,0.85)";
+        ctx.shadowBlur = 6;
+        ctx.fillText(rx.senderName, x, rx.y + 18);
+      }
+      ctx.restore();
+    }
+  }
+
   draw(ctx: CanvasRenderingContext2D, timeSec: number): void {
     // 1. Pyrotechnic smoke illuminated by nearby bursts
     if (this.smoke.length > 0) {
@@ -1138,76 +1244,6 @@ export class FireworksEngine {
 
     ctx.restore();
 
-    // 3. Target sky tap ripples (subtle for local, glowing + name tag for friends)
-    for (const rp of this.ripples) {
-      const t = clamp(rp.age / rp.life, 0, 1);
-      const easeOut = 1 - Math.pow(1 - t, 3);
-      const maxR = rp.isRemote ? 46 : 30;
-      const radius = 5 + easeOut * maxR;
-      const alpha = (1 - t) * (rp.isRemote ? 0.78 : 0.40);
-
-      ctx.save();
-      ctx.strokeStyle = `rgba(${rp.rgb}, ${alpha.toFixed(3)})`;
-      ctx.lineWidth = rp.isRemote ? 1.8 : 1.2;
-      ctx.beginPath();
-      ctx.arc(rp.x, rp.y, radius, 0, Math.PI * 2);
-      ctx.stroke();
-
-      if (rp.isRemote) {
-        ctx.strokeStyle = `rgba(255, 248, 224, ${(alpha * 0.65).toFixed(3)})`;
-        ctx.lineWidth = 1.0;
-        ctx.beginPath();
-        ctx.arc(rp.x, rp.y, Math.max(2, radius * 0.56), 0, Math.PI * 2);
-        ctx.stroke();
-      }
-
-      ctx.fillStyle = `rgba(255, 252, 236, ${(alpha * 0.9).toFixed(3)})`;
-      ctx.beginPath();
-      ctx.arc(rp.x, rp.y, rp.isRemote ? 2.4 : 1.6, 0, Math.PI * 2);
-      ctx.fill();
-
-      if (rp.isRemote && rp.senderName) {
-        ctx.font = '500 11px "Sarabun", "Noto Sans Thai", sans-serif';
-        ctx.textAlign = "center";
-        ctx.fillStyle = `rgba(255, 242, 208, ${(alpha * 1.05).toFixed(3)})`;
-        ctx.shadowColor = "rgba(0, 0, 0, 0.85)";
-        ctx.shadowBlur = 7;
-        ctx.fillText(rp.senderName, rp.x, rp.y - radius * 0.42 - 12);
-      }
-      ctx.restore();
-    }
-
-    // 4. Sender labels on friend fireworks
-    for (const bl of this.labels) {
-      const a = Math.sin((bl.age / bl.life) * Math.PI) * 0.88;
-      ctx.save();
-      ctx.font = '500 11.5px "Sarabun", "Noto Sans Thai", sans-serif';
-      ctx.textAlign = "center";
-      ctx.fillStyle = `rgba(255, 240, 200, ${a.toFixed(3)})`;
-      ctx.shadowColor = "rgba(0, 0, 0, 0.8)";
-      ctx.shadowBlur = 8;
-      ctx.fillText(bl.text, bl.x, bl.y);
-      ctx.restore();
-    }
-
-    // 4. Floating room emoji reactions
-    for (const rx of this.reactions) {
-      const t = rx.age / rx.life;
-      const a = Math.sin(clamp(t, 0, 1) * Math.PI);
-      const x = rx.x + Math.sin(timeSec * 2.5 + rx.phase) * 16;
-      ctx.save();
-      ctx.globalAlpha = clamp(a, 0, 1);
-      ctx.font = "28px sans-serif";
-      ctx.textAlign = "center";
-      ctx.fillText(rx.emoji, x, rx.y);
-      if (rx.senderName) {
-        ctx.font = '400 11px "Sarabun", "Noto Sans Thai", sans-serif';
-        ctx.fillStyle = "#fff4d8";
-        ctx.shadowColor = "rgba(0,0,0,0.85)";
-        ctx.shadowBlur = 6;
-        ctx.fillText(rx.senderName, x, rx.y + 18);
-      }
-      ctx.restore();
-    }
+    this.drawOverlays(ctx, timeSec);
   }
 }
