@@ -521,74 +521,86 @@ export function drawCuteShark(
   }
 
   // --------------------------------------------------------------------------
-  // POSE: "sleep" — Floating peacefully belly-up with soft breathing & zZz
+  // POSE: "sleep" — Iconic chubby shark leaning back peacefully with zZz & bubble
   // --------------------------------------------------------------------------
   if (pose === "sleep") {
-    const breath = Math.sin(timeSec * 2.0) * 1.4;
+    const breath = Math.sin(timeSec * 1.9);
     ctx.save();
-    ctx.translate(0, 6 + breath);
 
-    // Gentle lullaby ripple ring
-    ctx.strokeStyle = "rgba(166, 218, 255, 0.42)";
-    ctx.lineWidth = 1.3;
+    // Calm lullaby ripple rings at waterline
+    ctx.strokeStyle = "rgba(166, 218, 255, 0.44)";
+    ctx.lineWidth = 1.4;
     ctx.beginPath();
-    ctx.ellipse(0, 14, 34 + breath, 7, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, waterY, 30 + breath * 2.5, 6.2, 0, 0, Math.PI * 2);
     ctx.stroke();
 
-    // Horizontal resting body
+    // Clip lower body cleanly right at the water surface
     ctx.save();
-    ctx.rotate(-0.04);
-    // Tiny tail poking left
     ctx.beginPath();
-    ctx.moveTo(-26, 2);
-    ctx.quadraticCurveTo(-36, -5, -34, 8);
-    ctx.quadraticCurveTo(-29, 12, -24, 9);
-    ctx.closePath();
-    ctx.fillStyle = SHARK_BACK;
-    ctx.fill();
-    ctx.strokeStyle = OUTLINE;
-    ctx.lineWidth = 2.0;
-    ctx.stroke();
+    ctx.rect(-70, -85, 140, waterY + 86);
+    ctx.clip();
 
-    // Plump oval horizontal shark
-    ctx.beginPath();
-    ctx.ellipse(0, 2, 27, 15.5, 0, 0, Math.PI * 2);
-    ctx.fillStyle = SHARK_BACK;
-    ctx.fill();
-    ctx.strokeStyle = OUTLINE;
-    ctx.lineWidth = 2.1;
-    ctx.stroke();
+    ctx.translate(0, 6 + breath * 1.6);
+    ctx.rotate(-0.24 + breath * 0.025);
 
-    // White belly facing skyward
-    ctx.fillStyle = SHARK_BELLY;
-    fillOval(ctx, 2, -2.5, 20, 10.5);
+    // Exact iconic chubby shark silhouette (dorsal fin, blue back, white belly, gills)
+    drawStandardSharkBody(ctx, true);
 
-    // Stubby sleeping flippers resting on belly
+    // Cute stubby flippers tucked peacefully across belly
     ctx.fillStyle = SHARK_BACK;
     ctx.strokeStyle = OUTLINE;
-    ctx.lineWidth = 1.7;
+    ctx.lineWidth = 1.9;
     ctx.beginPath();
-    ctx.ellipse(-6, 5, 7.2, 3.6, 0.35, 0, Math.PI * 2);
+    ctx.ellipse(-12, 10, 7.6, 4.1, 0.38, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
     ctx.beginPath();
-    ctx.ellipse(8, 5.5, 7.2, 3.6, -0.35, 0, Math.PI * 2);
+    ctx.ellipse(12, 10, 7.6, 4.1, -0.38, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
-    // Closed peaceful eyes `- -` + soft rosy cheeks + tiny open sleep mouth
+    // Snout nostrils (`..`)
+    ctx.fillStyle = OUTLINE;
+    fillDot(ctx, -2.6, -22, 1.05);
+    fillDot(ctx, 2.6, -22, 1.05);
+
+    // Peaceful closed curved eyes (`︶ ︶`)
     ctx.strokeStyle = OUTLINE;
-    ctx.lineWidth = 1.7;
+    ctx.lineWidth = 1.9;
     ctx.beginPath();
-    ctx.moveTo(10, -6);
-    ctx.quadraticCurveTo(13, -4, 16, -6);
-    ctx.moveTo(18.5, -5.5);
-    ctx.quadraticCurveTo(21, -3.5, 23, -5.5);
+    ctx.moveTo(-16.2, -14.2);
+    ctx.quadraticCurveTo(-13.2, -11.4, -10.2, -14.2);
     ctx.stroke();
-    ctx.fillStyle = "rgba(255, 156, 178, 0.55)";
-    fillOval(ctx, 13, -1.5, 2.8, 1.5);
+    ctx.beginPath();
+    ctx.moveTo(10.2, -14.2);
+    ctx.quadraticCurveTo(13.2, -11.4, 16.2, -14.2);
+    ctx.stroke();
+
+    // Soft rosy sleepy cheeks
+    ctx.fillStyle = "rgba(255, 152, 178, 0.56)";
+    fillOval(ctx, -14.5, -8.5, 3.0, 1.6);
+    fillOval(ctx, 14.5, -8.5, 3.0, 1.6);
+
+    // Cute tiny rosy sleeping mouth + breathing translucent sleep bubble
     ctx.fillStyle = MOUTH_BG;
-    fillOval(ctx, 17.5, -0.5, 2.6, 2.0);
+    ctx.strokeStyle = OUTLINE;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.ellipse(0, -4.2, 4.0, 3.2, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    const bubbleR = 4.6 + (breath * 0.5 + 0.5) * 3.8;
+    ctx.fillStyle = "rgba(206, 238, 255, 0.52)";
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.90)";
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.arc(3.8 + bubbleR * 0.35, -6.2 - bubbleR * 0.25, bubbleR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "rgba(255, 255, 255, 0.85)";
+    fillDot(ctx, 3.0 + bubbleR * 0.15, -7.2 - bubbleR * 0.45, Math.max(1.0, bubbleR * 0.22));
+
     ctx.restore();
 
     // Drifting z Z letters
@@ -596,11 +608,11 @@ export function drawCuteShark(
     ctx.save();
     ctx.font = '600 11px "JetBrains Mono", monospace';
     ctx.fillStyle = `rgba(220, 240, 255, ${(1 - zPhase).toFixed(3)})`;
-    ctx.fillText("z", 20 + zPhase * 8, -10 - zPhase * 18);
+    ctx.fillText("z", 16 + zPhase * 8, -22 - zPhase * 16);
     const z2 = (timeSec * 0.55 + 0.5) % 1;
     ctx.font = '600 14px "JetBrains Mono", monospace';
     ctx.fillStyle = `rgba(220, 240, 255, ${(1 - z2).toFixed(3)})`;
-    ctx.fillText("Z", 27 + z2 * 10, -14 - z2 * 22);
+    ctx.fillText("Z", 23 + z2 * 10, -28 - z2 * 20);
     ctx.restore();
 
     ctx.restore();
