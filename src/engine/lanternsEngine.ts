@@ -310,11 +310,16 @@ export class LanternsEngine {
           ctx.closePath();
         };
         traceMouth();
-        ctx.fillStyle = "#471e19";
+        ctx.fillStyle = "#cf5c6e";
         ctx.fill();
         ctx.save();
         traceMouth();
         ctx.clip();
+        // Tiny soft pink tongue highlight
+        ctx.fillStyle = "#ff99ac";
+        ctx.beginPath();
+        ctx.ellipse(0, 3.0, 4.2, 2.6, 0, 0, Math.PI * 2);
+        ctx.fill();
         ctx.fillStyle = "#ffffff";
         // Short neat upper teeth
         ctx.beginPath();

@@ -12,7 +12,8 @@ const OUTLINE = "#3b2420";
 const SHARK_BACK = "#adc4e2";
 const SHARK_SHADE = "#97b2d6";
 const SHARK_BELLY = "#f9fafd";
-const MOUTH_DARK = "#471e19";
+const MOUTH_BG = "#cf5c6e";
+const MOUTH_TONGUE = "#ff99ac";
 const SEAL_CREAM = "#eeebe2";
 const SEAL_SPOT = "#dbd5c6";
 const SPLASH_BLUE = "#8ec8f6";
@@ -59,15 +60,21 @@ function drawSharkMouth(
     ctx.closePath();
   };
 
-  // 1. Clean warm cocoa-brown mouth interior
+  // 1. Clean warm rosy-coral mouth interior (friendly & readable on mobile)
   traceMouth();
-  ctx.fillStyle = MOUTH_DARK;
+  ctx.fillStyle = MOUTH_BG;
   ctx.fill();
 
-  // 2. Draw crisp short white zigzag teeth directly inside mouth clip
+  // 2. Draw soft pink tongue + crisp short white zigzag teeth inside mouth clip
   ctx.save();
   traceMouth();
   ctx.clip();
+
+  // Soft rounded pink tongue at bottom of mouth
+  ctx.fillStyle = MOUTH_TONGUE;
+  ctx.beginPath();
+  ctx.ellipse(0, ry * 0.62, rx * 0.72, ry * 0.48, 0, 0, Math.PI * 2);
+  ctx.fill();
 
   const span = rx * 1.66;
   const startX = -span * 0.5;
