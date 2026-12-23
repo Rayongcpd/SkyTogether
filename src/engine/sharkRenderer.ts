@@ -1,4 +1,21 @@
-export type SharkPose = "fin" | "idle" | "happy" | "heart" | "cheer" | "jump";
+export type SharkPose =
+  | "fin"
+  | "idle"
+  | "happy"
+  | "heart"
+  | "cheer"
+  | "jump"
+  | "chill"
+  | "sleep"
+  | "music"
+  | "photo"
+  | "wave"
+  | "wish"
+  | "cozy"
+  | "peek"
+  | "more"
+  | "toss"
+  | "belly";
 
 export interface DrawSharkOptions {
   lookX?: number;
@@ -6,6 +23,10 @@ export interface DrawSharkOptions {
   blink?: boolean;
   /** 0 = fully submerged, 1 = fully emerged above waterline */
   emerge?: number;
+  /** Show cute tear drops when waving goodbye */
+  sad?: boolean;
+  /** 0..1 radial white camera flash on photo pose */
+  flash?: number;
 }
 
 const OUTLINE = "#3b2420";
@@ -56,9 +77,55 @@ function drawMiniHeart(
   ctx.restore();
 }
 
+function drawMusicNote(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  size: number,
+  color: string,
+  rot = 0
+): void {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(rot);
+  ctx.fillStyle = color;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = Math.max(1.2, size * 0.22);
+  ctx.beginPath();
+  ctx.ellipse(0, 0, size * 0.56, size * 0.42, -0.35, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(size * 0.46, -size * 0.1);
+  ctx.lineTo(size * 0.46, -size * 1.65);
+  ctx.quadraticCurveTo(size * 1.15, -size * 1.25, size * 0.98, -size * 0.78);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawStarSparkle(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  r: number,
+  color: string
+): void {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(0, -r);
+  ctx.quadraticCurveTo(0, 0, r, 0);
+  ctx.quadraticCurveTo(0, 0, 0, r);
+  ctx.quadraticCurveTo(0, 0, -r, 0);
+  ctx.quadraticCurveTo(0, 0, 0, -r);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
 /**
- * Clean, spacious rounded shark mouth with short neat white zigzag teeth
- * lining ONLY the upper arch and lower rim (leaving ~60% clean dark interior).
+ * Clean, spacious rounded shark mouth with rosy-coral interior, soft pink tongue,
+ * and short neat white zigzag teeth lining ONLY upper and lower rims.
  */
 function drawSharkMouth(
   ctx: CanvasRenderingContext2D,
@@ -79,21 +146,17 @@ function drawSharkMouth(
     ctx.closePath();
   };
 
-  // 1. Clean warm rosy-coral mouth interior (friendly & readable on mobile)
   traceMouth();
   ctx.fillStyle = MOUTH_BG;
   ctx.fill();
 
-  // 2. Draw soft pink tongue + crisp short white zigzag teeth inside mouth clip
   ctx.save();
   traceMouth();
   ctx.clip();
 
-  // Soft rounded pink tongue at bottom of mouth
+  // Soft rounded pink tongue
   ctx.fillStyle = MOUTH_TONGUE;
-  ctx.beginPath();
-  ctx.ellipse(0, ry * 0.62, rx * 0.72, ry * 0.48, 0, 0, Math.PI * 2);
-  ctx.fill();
+  fillOval(ctx, 0, ry * 0.62, rx * 0.72, ry * 0.48);
 
   const span = rx * 1.66;
   const startX = -span * 0.5;
@@ -116,7 +179,6 @@ function drawSharkMouth(
   ctx.closePath();
   ctx.fill();
 
-  // Lower short neat teeth
   const lowerTipY = ry * 0.48;
   const lowerBaseY = ry * 0.96;
   ctx.beginPath();
@@ -135,7 +197,6 @@ function drawSharkMouth(
 
   ctx.restore();
 
-  // 3. Soft espresso outer mouth rim
   ctx.strokeStyle = OUTLINE;
   ctx.lineWidth = 1.9;
   traceMouth();
@@ -159,13 +220,17 @@ function drawGills(ctx: CanvasRenderingContext2D, x: number, y: number, flip = 1
 }
 
 /** Crisp pastel-blue & white comic splash crest (`ざぱぁ`) right at the waterline. */
-function drawSplashWave(ctx: CanvasRenderingContext2D, yLine: number, timeSec: number, intensity = 1): void {
+function drawSplashWave(
+  ctx: CanvasRenderingContext2D,
+  yLine: number,
+  timeSec: number,
+  intensity = 1
+): void {
   const wave = Math.sin(timeSec * 9.5) * 1.5;
   ctx.save();
   ctx.translate(0, yLine);
   ctx.scale(0.88 + intensity * 0.12, 0.72 + intensity * 0.28);
 
-  // Outer sky-blue jagged splash crown
   ctx.fillStyle = SPLASH_BLUE;
   ctx.beginPath();
   ctx.moveTo(-40, 2);
@@ -180,7 +245,6 @@ function drawSplashWave(ctx: CanvasRenderingContext2D, yLine: number, timeSec: n
   ctx.closePath();
   ctx.fill();
 
-  // Soft white inner foam crest
   ctx.fillStyle = "rgba(255, 255, 255, 0.94)";
   ctx.beginPath();
   ctx.moveTo(-32, 1);
@@ -193,7 +257,6 @@ function drawSplashWave(ctx: CanvasRenderingContext2D, yLine: number, timeSec: n
   ctx.closePath();
   ctx.fill();
 
-  // Flying droplets on both sides
   const drops: Array<[number, number, number]> = [
     [-34, -20, 2.2],
     [-26, -27, 1.7],
@@ -204,9 +267,7 @@ function drawSplashWave(ctx: CanvasRenderingContext2D, yLine: number, timeSec: n
   ];
   ctx.fillStyle = SPLASH_BLUE;
   for (const [dx, dy, r] of drops) {
-    ctx.beginPath();
-    ctx.arc(dx, dy - Math.abs(wave) * 0.8, r, 0, Math.PI * 2);
-    ctx.fill();
+    fillDot(ctx, dx, dy - Math.abs(wave) * 0.8, r);
   }
   ctx.fillStyle = "rgba(255,255,255,0.9)";
   fillDot(ctx, -34, -20.5 - Math.abs(wave) * 0.8, 1.0);
@@ -216,14 +277,20 @@ function drawSplashWave(ctx: CanvasRenderingContext2D, yLine: number, timeSec: n
 }
 
 /** Upright chubby cream baby seal matching the original sticker proportions. */
-function drawBabySeal(ctx: CanvasRenderingContext2D, x: number, y: number, timeSec: number): void {
+function drawBabySeal(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  timeSec: number,
+  scale = 1,
+  rot = -0.08
+): void {
   const squish = Math.sin(timeSec * 4.8) * 0.025;
   ctx.save();
   ctx.translate(x, y);
-  ctx.rotate(-0.08);
-  ctx.scale(1 + squish, 1 - squish);
+  ctx.rotate(rot);
+  ctx.scale(scale * (1 + squish), scale * (1 - squish));
 
-  // Plump upright body with two cute stubby rounded feet at bottom
   ctx.beginPath();
   ctx.moveTo(0, -18);
   ctx.bezierCurveTo(14.5, -18, 19.5, -6, 18.5, 9);
@@ -239,20 +306,17 @@ function drawBabySeal(ctx: CanvasRenderingContext2D, x: number, y: number, timeS
   ctx.lineWidth = 2.0;
   ctx.stroke();
 
-  // Soft beige speckles along right back
   ctx.fillStyle = SEAL_SPOT;
   fillOval(ctx, 10.5, -1.5, 2.0, 1.5, 0.25);
   fillOval(ctx, 12.2, 5.0, 1.7, 1.3, 0.1);
   fillOval(ctx, 7.8, 11.2, 2.1, 1.4, 0);
   fillOval(ctx, 1.5, 11.8, 1.4, 1.0, 0);
 
-  // Cute tiny dark eyes + happy rounded muzzle
   ctx.fillStyle = OUTLINE;
   fillDot(ctx, -4.2, -7.2, 1.45);
   fillDot(ctx, 4.8, -6.2, 1.65);
-
-  // Little nose & cheerful smiling curve
   fillDot(ctx, 0.4, -4.6, 1.4);
+
   ctx.strokeStyle = OUTLINE;
   ctx.lineWidth = 1.4;
   ctx.beginPath();
@@ -262,7 +326,6 @@ function drawBabySeal(ctx: CanvasRenderingContext2D, x: number, y: number, timeS
   ctx.quadraticCurveTo(0.3, 1.5, 3.0, -1.8);
   ctx.stroke();
 
-  // Tiny twin cheek dashes (`=`) on both cheeks
   ctx.lineWidth = 1.05;
   ctx.beginPath();
   ctx.moveTo(-8.8, -5.0);
@@ -275,7 +338,6 @@ function drawBabySeal(ctx: CanvasRenderingContext2D, x: number, y: number, timeS
   ctx.lineTo(10.8, 0.5);
   ctx.stroke();
 
-  // Tiny seal paw resting sweetly forward
   ctx.beginPath();
   ctx.moveTo(-12.5, 3.5);
   ctx.quadraticCurveTo(-7.2, 2.0, -6.8, 6.2);
@@ -287,11 +349,106 @@ function drawBabySeal(ctx: CanvasRenderingContext2D, x: number, y: number, timeS
   ctx.restore();
 }
 
+/** Shared upright shark torso base (dorsal fin, blue body, white belly, outline, gills). */
+function drawStandardSharkBody(ctx: CanvasRenderingContext2D, showDorsal = true): void {
+  if (showDorsal) {
+    ctx.beginPath();
+    ctx.moveTo(14, -10);
+    ctx.quadraticCurveTo(28, -22, 29, -8);
+    ctx.quadraticCurveTo(26, 2, 18, 7);
+    ctx.closePath();
+    ctx.fillStyle = SHARK_SHADE;
+    ctx.fill();
+    ctx.strokeStyle = OUTLINE;
+    ctx.lineWidth = 2.0;
+    ctx.stroke();
+  }
+
+  ctx.beginPath();
+  ctx.moveTo(0, -30);
+  ctx.bezierCurveTo(17, -30, 24, -11, 23, 12);
+  ctx.bezierCurveTo(23, 25, 13, 28, 0, 26);
+  ctx.bezierCurveTo(-13, 28, -23, 25, -23, 12);
+  ctx.bezierCurveTo(-24, -11, -17, -30, 0, -30);
+  ctx.closePath();
+  ctx.fillStyle = SHARK_BACK;
+  ctx.fill();
+  ctx.strokeStyle = OUTLINE;
+  ctx.lineWidth = 2.1;
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.moveTo(-16, 23);
+  ctx.bezierCurveTo(-18, -5, -12, -23, 0, -24);
+  ctx.bezierCurveTo(12, -23, 18, -5, 16, 23);
+  ctx.quadraticCurveTo(0, 27, -16, 23);
+  ctx.closePath();
+  ctx.fillStyle = SHARK_BELLY;
+  ctx.fill();
+
+  drawGills(ctx, -20.5, 5.5, 1);
+}
+
+function drawSharkFace(
+  ctx: CanvasRenderingContext2D,
+  lookX: number,
+  lookY: number,
+  blink: boolean,
+  mouthRy: number
+): void {
+  ctx.fillStyle = OUTLINE;
+  fillDot(ctx, -2.6 + lookX * 0.35, -22 + lookY * 0.3, 1.05);
+  fillDot(ctx, 2.6 + lookX * 0.35, -22 + lookY * 0.3, 1.05);
+
+  const ey = -14.5 + lookY * 0.5;
+  if (blink) {
+    ctx.strokeStyle = OUTLINE;
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(-16.0, ey);
+    ctx.lineTo(-11.0, ey);
+    ctx.moveTo(11.0, ey);
+    ctx.lineTo(16.0, ey);
+    ctx.stroke();
+  } else {
+    ctx.fillStyle = OUTLINE;
+    fillDot(ctx, -13.8 + lookX * 0.5, ey, 2.1);
+    fillDot(ctx, 13.8 + lookX * 0.5, ey, 2.1);
+  }
+
+  drawSharkMouth(ctx, 0, -2.0, 11.4, mouthRy, 4);
+}
+
+function drawSideFlippers(
+  ctx: CanvasRenderingContext2D,
+  raised: boolean,
+  flapAngle = 0
+): void {
+  for (const side of [-1, 1]) {
+    ctx.save();
+    if (raised) {
+      ctx.translate(side * 19, 1);
+      ctx.rotate(side * (0.72 - flapAngle));
+      ctx.beginPath();
+      ctx.ellipse(side * 9.5, -1, 10.5, 5.6, side * -0.08, 0, Math.PI * 2);
+    } else {
+      ctx.translate(side * 20, 7);
+      ctx.rotate(side * (0.45 + flapAngle));
+      ctx.beginPath();
+      ctx.ellipse(side * 4, 2, 8.2, 4.4, 0, 0, Math.PI * 2);
+    }
+    ctx.fillStyle = SHARK_BACK;
+    ctx.fill();
+    ctx.strokeStyle = OUTLINE;
+    ctx.lineWidth = 2.0;
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
 /**
- * Original-inspired cute Japanese chubby pastel-blue shark & baby seal renderer.
- * - Clean wide-open dark-cocoa mouth with short neat white zigzag teeth
- * - Genuine waterline clipping + sky-blue frothy splash crest for pop-up emerge
- * - Accurate sitting shark hugging baby cream seal pose (`heart`)
+ * Cozy Japanese-illustration style chubby pastel-blue shark & baby seal renderer.
+ * Supports 17 expressive poses with clean isolated `beginPath()` subpaths.
  */
 export function drawCuteShark(
   ctx: CanvasRenderingContext2D,
@@ -306,6 +463,8 @@ export function drawCuteShark(
   const lookY = Math.max(-1.4, Math.min(1.4, opts?.lookY ?? 0));
   const blink = Boolean(opts?.blink);
   const emerge = Math.max(0, Math.min(1, opts?.emerge ?? 1));
+  const sad = Boolean(opts?.sad);
+  const flash = Math.max(0, Math.min(1, opts?.flash ?? 0));
   const wave = Math.sin(timeSec * 8.5);
   const waterY = 20;
 
@@ -322,25 +481,19 @@ export function drawCuteShark(
     const tilt = Math.sin(timeSec * 3.0) * 0.08;
     const ripple = (timeSec * 0.85) % 1;
 
-    // Expanding outer ripple ring
     ctx.strokeStyle = `rgba(154, 212, 250, ${((1 - ripple) * 0.65).toFixed(3)})`;
     ctx.lineWidth = 1.6;
     ctx.beginPath();
     ctx.ellipse(0, waterY, 15 + ripple * 16, 4.5 + ripple * 4.5, 0, 0, Math.PI * 2);
     ctx.stroke();
 
-    // Bright sky-blue puddle base around dorsal fin (just like original fin sticker!)
     ctx.fillStyle = "rgba(138, 202, 248, 0.82)";
-    ctx.beginPath();
-    ctx.ellipse(0, waterY, 16.5, 5.8, 0, 0, Math.PI * 2);
-    ctx.fill();
+    fillOval(ctx, 0, waterY, 16.5, 5.8);
 
-    // Little white foam flecks trailing the fin
     ctx.fillStyle = "rgba(255, 255, 255, 0.88)";
     fillOval(ctx, -8, waterY + 1.5, 4.2, 1.5, -0.1);
     fillOval(ctx, 9, waterY - 1.2, 3.2, 1.2, 0.15);
 
-    // Cute curved pastel dorsal fin
     ctx.save();
     ctx.translate(0, waterY + 1);
     ctx.rotate(tilt);
@@ -355,7 +508,6 @@ export function drawCuteShark(
     ctx.lineWidth = 2.0;
     ctx.stroke();
 
-    // Soft glossy highlight along front curve
     ctx.strokeStyle = "rgba(255, 255, 255, 0.62)";
     ctx.lineWidth = 1.5;
     ctx.beginPath();
@@ -369,6 +521,151 @@ export function drawCuteShark(
   }
 
   // --------------------------------------------------------------------------
+  // POSE: "sleep" — Floating peacefully belly-up with soft breathing & zZz
+  // --------------------------------------------------------------------------
+  if (pose === "sleep") {
+    const breath = Math.sin(timeSec * 2.0) * 1.4;
+    ctx.save();
+    ctx.translate(0, 6 + breath);
+
+    // Gentle lullaby ripple ring
+    ctx.strokeStyle = "rgba(166, 218, 255, 0.42)";
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.ellipse(0, 14, 34 + breath, 7, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Horizontal resting body
+    ctx.save();
+    ctx.rotate(-0.04);
+    // Tiny tail poking left
+    ctx.beginPath();
+    ctx.moveTo(-26, 2);
+    ctx.quadraticCurveTo(-36, -5, -34, 8);
+    ctx.quadraticCurveTo(-29, 12, -24, 9);
+    ctx.closePath();
+    ctx.fillStyle = SHARK_BACK;
+    ctx.fill();
+    ctx.strokeStyle = OUTLINE;
+    ctx.lineWidth = 2.0;
+    ctx.stroke();
+
+    // Plump oval horizontal shark
+    ctx.beginPath();
+    ctx.ellipse(0, 2, 27, 15.5, 0, 0, Math.PI * 2);
+    ctx.fillStyle = SHARK_BACK;
+    ctx.fill();
+    ctx.strokeStyle = OUTLINE;
+    ctx.lineWidth = 2.1;
+    ctx.stroke();
+
+    // White belly facing skyward
+    ctx.fillStyle = SHARK_BELLY;
+    fillOval(ctx, 2, -2.5, 20, 10.5);
+
+    // Stubby sleeping flippers resting on belly
+    ctx.fillStyle = SHARK_BACK;
+    ctx.strokeStyle = OUTLINE;
+    ctx.lineWidth = 1.7;
+    ctx.beginPath();
+    ctx.ellipse(-6, 5, 7.2, 3.6, 0.35, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.ellipse(8, 5.5, 7.2, 3.6, -0.35, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Closed peaceful eyes `- -` + soft rosy cheeks + tiny open sleep mouth
+    ctx.strokeStyle = OUTLINE;
+    ctx.lineWidth = 1.7;
+    ctx.beginPath();
+    ctx.moveTo(10, -6);
+    ctx.quadraticCurveTo(13, -4, 16, -6);
+    ctx.moveTo(18.5, -5.5);
+    ctx.quadraticCurveTo(21, -3.5, 23, -5.5);
+    ctx.stroke();
+    ctx.fillStyle = "rgba(255, 156, 178, 0.55)";
+    fillOval(ctx, 13, -1.5, 2.8, 1.5);
+    ctx.fillStyle = MOUTH_BG;
+    fillOval(ctx, 17.5, -0.5, 2.6, 2.0);
+    ctx.restore();
+
+    // Drifting z Z letters
+    const zPhase = (timeSec * 0.55) % 1;
+    ctx.save();
+    ctx.font = '600 11px "JetBrains Mono", monospace';
+    ctx.fillStyle = `rgba(220, 240, 255, ${(1 - zPhase).toFixed(3)})`;
+    ctx.fillText("z", 20 + zPhase * 8, -10 - zPhase * 18);
+    const z2 = (timeSec * 0.55 + 0.5) % 1;
+    ctx.font = '600 14px "JetBrains Mono", monospace';
+    ctx.fillStyle = `rgba(220, 240, 255, ${(1 - z2).toFixed(3)})`;
+    ctx.fillText("Z", 27 + z2 * 10, -14 - z2 * 22);
+    ctx.restore();
+
+    ctx.restore();
+    return;
+  }
+
+  // --------------------------------------------------------------------------
+  // POSE: "belly" — Playful rolling belly-up greeting (`よろしく` style)
+  // --------------------------------------------------------------------------
+  if (pose === "belly") {
+    const wiggle = Math.sin(timeSec * 4.2) * 0.08;
+    ctx.save();
+    ctx.translate(0, 4);
+    ctx.rotate(-0.48 + wiggle);
+
+    drawStandardSharkBody(ctx, false);
+    // Waving top flipper + relaxed lower flipper
+    drawSideFlippers(ctx, true, Math.sin(timeSec * 7.0) * 0.2);
+    drawSharkFace(ctx, lookX, lookY, blink, 12.2);
+
+    ctx.restore();
+    // Cute sparkling twinkle next to waving shark
+    drawStarSparkle(ctx, -28, -16, 4.8 + Math.sin(timeSec * 6) * 1.2, "#ffe596");
+    ctx.restore();
+    return;
+  }
+
+  // --------------------------------------------------------------------------
+  // POSE: "peek" — Curious shark peeking just its top head & eyes above water
+  // --------------------------------------------------------------------------
+  if (pose === "peek") {
+    const bob = Math.sin(timeSec * 3.8) * 1.8;
+    ctx.save();
+
+    // Clip sharply at the waterline
+    ctx.beginPath();
+    ctx.rect(-60, -70, 120, waterY + 70);
+    ctx.clip();
+
+    ctx.translate(0, 18 + bob);
+    drawStandardSharkBody(ctx, false);
+    // Wide curious round eyes staring up at the sky
+    ctx.fillStyle = OUTLINE;
+    fillDot(ctx, -2.6, -21, 1.0);
+    fillDot(ctx, 2.6, -21, 1.0);
+    fillDot(ctx, -12.5, -13, 2.8);
+    fillDot(ctx, 12.5, -13, 2.8);
+    ctx.fillStyle = "#ffffff";
+    fillDot(ctx, -13.3, -13.9, 1.0);
+    fillDot(ctx, 11.7, -13.9, 1.0);
+
+    ctx.restore();
+
+    // Clean waterline oval ripples
+    ctx.fillStyle = "rgba(142, 200, 246, 0.72)";
+    fillOval(ctx, 0, waterY + 1, 27, 4.6);
+    ctx.fillStyle = "rgba(255, 255, 255, 0.85)";
+    fillOval(ctx, -12, waterY + 1, 7, 1.4);
+    fillOval(ctx, 13, waterY + 0.5, 6, 1.3);
+
+    ctx.restore();
+    return;
+  }
+
+  // --------------------------------------------------------------------------
   // POSE: "heart" — Sitting shark hugging & gently nomming baby cream seal ❤️
   // --------------------------------------------------------------------------
   if (pose === "heart") {
@@ -376,7 +673,6 @@ export function drawCuteShark(
     const sinkY = (1 - emerge) * 34;
     ctx.save();
 
-    // Clip cleanly along waterline while rising/submerging
     if (emerge < 0.99) {
       ctx.beginPath();
       ctx.rect(-70, -85, 140, waterY + 88);
@@ -385,15 +681,12 @@ export function drawCuteShark(
 
     ctx.translate(-3, bob + sinkY);
 
-    // Floating coral-pink heart right above shark & seal
     const beat = 1 + Math.sin(timeSec * 6.0) * 0.09;
     const hGlow = ctx.createRadialGradient(8, -36, 1, 8, -36, 16);
     hGlow.addColorStop(0, "rgba(255, 104, 139, 0.42)");
     hGlow.addColorStop(1, "rgba(255, 104, 139, 0)");
     ctx.fillStyle = hGlow;
-    ctx.beginPath();
-    ctx.arc(8, -36, 16, 0, Math.PI * 2);
-    ctx.fill();
+    fillDot(ctx, 8, -36, 16);
     drawMiniHeart(ctx, 8, -36, 7.2 * beat, "#ff688b");
 
     // Small dorsal fin sticking out lower-left
@@ -408,7 +701,7 @@ export function drawCuteShark(
     ctx.lineWidth = 2.0;
     ctx.stroke();
 
-    // Shark right stubby foot behind seal
+    // Right stubby foot
     ctx.beginPath();
     ctx.ellipse(13, 21, 10, 7.5, 0.12, 0, Math.PI * 2);
     ctx.fillStyle = SHARK_BELLY;
@@ -421,7 +714,7 @@ export function drawCuteShark(
     ctx.ellipse(16, 20, 5.5, 6.2, 0.1, -Math.PI * 0.5, Math.PI * 0.5);
     ctx.fill();
 
-    // Main sitting shark body (blue back + smooth rounded white front/feet)
+    // Sitting shark body
     ctx.beginPath();
     ctx.moveTo(-1, -26);
     ctx.bezierCurveTo(15, -26, 20, -10, 20, 8);
@@ -432,7 +725,6 @@ export function drawCuteShark(
     ctx.fillStyle = SHARK_BACK;
     ctx.fill();
 
-    // Clean seamless white belly / face wrap
     ctx.beginPath();
     ctx.moveTo(-1, -24.5);
     ctx.bezierCurveTo(12, -24.5, 17, -10, 17, 7);
@@ -444,7 +736,6 @@ export function drawCuteShark(
     ctx.fillStyle = SHARK_BELLY;
     ctx.fill();
 
-    // Crisp espresso body outline
     ctx.strokeStyle = OUTLINE;
     ctx.lineWidth = 2.1;
     ctx.beginPath();
@@ -456,22 +747,16 @@ export function drawCuteShark(
     ctx.closePath();
     ctx.stroke();
 
-    // Clean spacious tall open mouth with neat short zigzag teeth
     drawSharkMouth(ctx, -1.5, -4.5, 11.2, 13.8, 4);
 
-    // One crisp eye dot on left blue cheek + two tiny nostril dots on white forehead
     ctx.fillStyle = OUTLINE;
     fillDot(ctx, -15.5, -9.0, 2.2);
     fillDot(ctx, -3.2, -20.5, 1.05);
     fillDot(ctx, 3.0, -20.0, 1.05);
 
-    // Cute gill dashes (`=`) on left side
     drawGills(ctx, -18.5, 2.5, 1);
-
-    // Adorable cream baby seal being hugged right next to shark's open mouth!
     drawBabySeal(ctx, 20.5, 0.5, timeSec);
 
-    // Shark's cute blue flipper hugging affectionately across the seal's belly
     ctx.beginPath();
     ctx.moveTo(-8, 8.5);
     ctx.quadraticCurveTo(4, 6.2, 14, 10.5);
@@ -494,153 +779,297 @@ export function drawCuteShark(
   }
 
   // --------------------------------------------------------------------------
-  // POSES: "idle" | "happy" | "jump" | "cheer" — Waterline Pop-Up (`ざぱぁ`)
+  // POSE: "toss" / "music" — Joyfully bouncing & tossing baby seal with notes ♪
   // --------------------------------------------------------------------------
-  const raised = pose === "jump" || pose === "happy" || pose === "cheer";
+  if (pose === "toss" || pose === "music") {
+    const sway = Math.sin(timeSec * (pose === "music" ? 5.6 : 4.2));
+    const tossT = Math.abs(Math.sin(timeSec * (pose === "toss" ? 3.2 : 2.6)));
+    ctx.save();
+    ctx.translate(0, Math.abs(sway) * -2.5);
+    ctx.rotate(sway * (pose === "music" ? 0.08 : 0.04));
+
+    drawStandardSharkBody(ctx, true);
+    drawSideFlippers(ctx, true, Math.abs(sway) * 0.22);
+    drawSharkFace(ctx, lookX, lookY, blink, 12.6);
+
+    if (pose === "toss") {
+      // Baby seal soaring gracefully in an arc overhead!
+      const sealY = -36 - tossT * 18;
+      const sealX = 20 + Math.sin(timeSec * 3.2) * 8;
+      drawBabySeal(ctx, sealX, sealY, timeSec, 0.78, Math.sin(timeSec * 6.4) * 0.35);
+      drawMusicNote(ctx, -28, -28 - tossT * 8, 6.2, "#ff7fa4", -0.18);
+    } else {
+      // Groovy twin music notes floating happily to the beat!
+      drawMusicNote(ctx, -29, -24 + Math.sin(timeSec * 5.6) * 5, 6.4, "#ff8eb4", -0.15);
+      drawMusicNote(ctx, 29, -26 + Math.cos(timeSec * 5.6) * 5, 5.8, "#ffe088", 0.15);
+    }
+
+    ctx.restore();
+    ctx.restore();
+    return;
+  }
+
+  // --------------------------------------------------------------------------
+  // POSE: "cozy" — Wrapped warmly in a cream polka-dot blanket hood 🧣
+  // --------------------------------------------------------------------------
+  if (pose === "cozy") {
+    const shiver = Math.sin(timeSec * 14) * 0.7;
+    ctx.save();
+    ctx.translate(shiver, 2);
+
+    // Cream rounded blanket cocoon wrapping around shark
+    ctx.beginPath();
+    ctx.moveTo(0, -32);
+    ctx.bezierCurveTo(24, -32, 30, -10, 27, 22);
+    ctx.quadraticCurveTo(0, 31, -27, 22);
+    ctx.bezierCurveTo(-30, -10, -24, -32, 0, -32);
+    ctx.closePath();
+    ctx.fillStyle = "#f4ede1";
+    ctx.fill();
+    ctx.strokeStyle = OUTLINE;
+    ctx.lineWidth = 2.1;
+    ctx.stroke();
+
+    // Cute pastel polka dots on blanket hood
+    const dots: Array<[number, number, string]> = [
+      [-18, -16, "#ffb299"],
+      [18, -18, "#9ec6ea"],
+      [-21, 8, "#9ec6ea"],
+      [20, 4, "#ffb299"],
+      [16, 17, "#c9b6e4"],
+      [-15, 18, "#ffb299"]
+    ];
+    for (const [dx, dy, c] of dots) {
+      ctx.fillStyle = c;
+      fillDot(ctx, dx, dy, 3.0);
+    }
+
+    // Shark face peeking cozily out of blanket hood
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 17.5, 20, 0, 0, Math.PI * 2);
+    ctx.fillStyle = SHARK_BACK;
+    ctx.fill();
+    ctx.strokeStyle = OUTLINE;
+    ctx.lineWidth = 1.9;
+    ctx.stroke();
+
+    ctx.fillStyle = SHARK_BELLY;
+    fillOval(ctx, 0, 3, 13.5, 15.5);
+
+    // Rosy cold cheeks + cute snug eyes & cozy mouth
+    ctx.fillStyle = "rgba(255, 142, 168, 0.55)";
+    fillOval(ctx, -10.5, -2.5, 3.0, 1.8);
+    fillOval(ctx, 10.5, -2.5, 3.0, 1.8);
+
+    ctx.fillStyle = OUTLINE;
+    fillDot(ctx, -8.5, -9, 1.9);
+    fillDot(ctx, 8.5, -9, 1.9);
+    drawSharkMouth(ctx, 0, 4, 8.2, 7.6, 3);
+
+    ctx.restore();
+    ctx.restore();
+    return;
+  }
+
+  // --------------------------------------------------------------------------
+  // Standard upright body base for: chill, photo, wave, wish, more,
+  // plus idle / happy / jump / cheer (with waterline emergence)
+  // --------------------------------------------------------------------------
+  const raised = pose === "jump" || pose === "happy" || pose === "cheer" || pose === "more";
+  const clipWater = pose === "happy" || pose === "jump" || emerge < 0.99;
   const sinkY = (1 - emerge) * 38;
 
   ctx.save();
-  // Clip lower body cleanly below waterline so shark truly emerges from the sea!
-  if (pose === "happy" || pose === "jump" || emerge < 0.99) {
+  if (clipWater) {
     ctx.beginPath();
-    ctx.rect(-70, -85, 140, waterY + 86);
+    ctx.rect(-75, -85, 150, waterY + 86);
     ctx.clip();
   }
-
   ctx.translate(0, sinkY);
 
-  // 1. Back dorsal fin peeking right
-  ctx.beginPath();
-  ctx.moveTo(14, -10);
-  ctx.quadraticCurveTo(28, -22, 29, -8);
-  ctx.quadraticCurveTo(26, 2, 18, 7);
-  ctx.closePath();
-  ctx.fillStyle = SHARK_SHADE;
-  ctx.fill();
-  ctx.strokeStyle = OUTLINE;
-  ctx.lineWidth = 2.0;
-  ctx.stroke();
+  drawStandardSharkBody(ctx, true);
 
-  // 2. Side flippers (raised high `\ ( O ) /` for joyful pop-up & cheer)
-  if (raised) {
-    const flap = pose === "cheer" ? wave * 0.16 : Math.sin(timeSec * 6.0) * 0.08;
-    for (const side of [-1, 1]) {
-      ctx.save();
-      ctx.translate(side * 19, 1);
-      ctx.rotate(side * (0.72 - flap));
-      ctx.beginPath();
-      ctx.ellipse(side * 9.5, -1, 10.5, 5.6, side * -0.08, 0, Math.PI * 2);
-      ctx.fillStyle = SHARK_BACK;
-      ctx.fill();
-      ctx.strokeStyle = OUTLINE;
-      ctx.lineWidth = 2.0;
-      ctx.stroke();
-      ctx.restore();
-    }
-  }
+  if (pose === "chill") {
+    // Relaxed sitting flippers + steaming green Japanese teacup
+    drawSideFlippers(ctx, false, Math.sin(timeSec * 2.2) * 0.04);
+    drawSharkFace(ctx, lookX, lookY, blink, 10.2);
 
-  // 3. Chubby rounded pastel blue-grey shark body
-  ctx.beginPath();
-  ctx.moveTo(0, -30);
-  ctx.bezierCurveTo(17, -30, 24, -11, 23, 12);
-  ctx.bezierCurveTo(23, 25, 13, 28, 0, 26);
-  ctx.bezierCurveTo(-13, 28, -23, 25, -23, 12);
-  ctx.bezierCurveTo(-24, -11, -17, -30, 0, -30);
-  ctx.closePath();
-  ctx.fillStyle = SHARK_BACK;
-  ctx.fill();
-  ctx.strokeStyle = OUTLINE;
-  ctx.lineWidth = 2.1;
-  ctx.stroke();
-
-  // 4. Clean warm-white belly & lower face oval
-  ctx.beginPath();
-  ctx.moveTo(-16, 23);
-  ctx.bezierCurveTo(-18, -5, -12, -23, 0, -24);
-  ctx.bezierCurveTo(12, -23, 18, -5, 16, 23);
-  ctx.quadraticCurveTo(0, 27, -16, 23);
-  ctx.closePath();
-  ctx.fillStyle = SHARK_BELLY;
-  ctx.fill();
-
-  // 5. Idle flippers tucked gently at sides
-  if (!raised) {
-    for (const side of [-1, 1]) {
-      ctx.save();
-      ctx.translate(side * 20, 7);
-      ctx.rotate(side * 0.45 + side * Math.sin(timeSec * 2.8) * 0.06);
-      ctx.beginPath();
-      ctx.ellipse(side * 4, 2, 8.2, 4.4, 0, 0, Math.PI * 2);
-      ctx.fillStyle = SHARK_BACK;
-      ctx.fill();
-      ctx.strokeStyle = OUTLINE;
-      ctx.lineWidth = 2.0;
-      ctx.stroke();
-      ctx.restore();
-    }
-  }
-
-  // 6. Glowing pink concert glowsticks for "cheer"
-  if (pose === "cheer") {
-    for (const side of [-1, 1]) {
-      const gx = side * 29;
-      const gy = -15 + (side === 1 ? wave * 2.5 : -wave * 2.5);
-      const ang = side * (0.28 + wave * 0.14);
-      ctx.save();
-      ctx.translate(gx, gy);
-      ctx.rotate(ang);
-
-      const aura = ctx.createRadialGradient(0, -6, 1, 0, -6, 18);
-      aura.addColorStop(0, "rgba(255, 126, 182, 0.72)");
-      aura.addColorStop(1, "rgba(255, 126, 182, 0)");
-      ctx.fillStyle = aura;
-      ctx.beginPath();
-      ctx.arc(0, -6, 18, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.fillStyle = "#ff6ea8";
-      ctx.strokeStyle = "#fff0f6";
-      ctx.lineWidth = 1.0;
-      ctx.beginPath();
-      ctx.roundRect(-2.4, -14, 4.8, 17, 2.4);
-      ctx.fill();
-      ctx.stroke();
-      ctx.restore();
-    }
-  }
-
-  // 7. Tiny snout nostrils (`..`) + tiny dot eyes
-  ctx.fillStyle = OUTLINE;
-  fillDot(ctx, -2.6 + lookX * 0.35, -22 + lookY * 0.3, 1.05);
-  fillDot(ctx, 2.6 + lookX * 0.35, -22 + lookY * 0.3, 1.05);
-
-  const ey = -14.5 + lookY * 0.5;
-  if (blink) {
+    const cx = 25;
+    const cy = 12;
+    ctx.fillStyle = "#7fb274";
     ctx.strokeStyle = OUTLINE;
     ctx.lineWidth = 1.8;
     ctx.beginPath();
-    ctx.moveTo(-16.0, ey);
-    ctx.lineTo(-11.0, ey);
-    ctx.moveTo(11.0, ey);
-    ctx.lineTo(16.0, ey);
+    ctx.roundRect(cx - 7, cy - 5, 14, 15, [2, 2, 5, 5]);
+    ctx.fill();
     ctx.stroke();
-  } else {
+    ctx.fillStyle = "#a8d29d";
+    fillOval(ctx, cx, cy - 5, 6.2, 1.8);
+
+    // Animated rising steam wisps
+    const st = (timeSec * 0.8) % 1;
+    ctx.strokeStyle = `rgba(255, 255, 255, ${((1 - st) * 0.72).toFixed(3)})`;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(cx - 2, cy - 9 - st * 12);
+    ctx.quadraticCurveTo(cx + 2, cy - 14 - st * 12, cx - 2, cy - 19 - st * 12);
+    ctx.stroke();
+  } else if (pose === "photo") {
+    // Left flipper relaxed, right flipper raising a cute smartphone
+    ctx.save();
+    ctx.translate(-20, 7);
+    ctx.rotate(-0.42);
+    ctx.fillStyle = SHARK_BACK;
+    ctx.strokeStyle = OUTLINE;
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    ctx.ellipse(-4, 2, 8.2, 4.4, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    drawSharkFace(ctx, lookX, lookY, blink, 11.4);
+
+    // Raised flipper holding mini smartphone
+    ctx.save();
+    ctx.translate(22, -4);
+    ctx.rotate(-0.2);
+    ctx.fillStyle = "#48586e";
+    ctx.strokeStyle = OUTLINE;
+    ctx.lineWidth = 1.7;
+    ctx.beginPath();
+    ctx.roundRect(-6, -12, 12, 19, 3);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#a8ddff";
+    ctx.fillRect(-4, -9, 8, 12);
+    // Tiny camera lens
+    ctx.fillStyle = "#ffffff";
+    fillDot(ctx, 2.5, -6.5, 1.3);
+    ctx.restore();
+
+    if (flash > 0.05) {
+      const fg = ctx.createRadialGradient(25, -10, 1, 25, -10, 28 * flash + 8);
+      fg.addColorStop(0, `rgba(255, 255, 240, ${(flash * 0.95).toFixed(3)})`);
+      fg.addColorStop(0.45, `rgba(255, 232, 168, ${(flash * 0.55).toFixed(3)})`);
+      fg.addColorStop(1, "rgba(255, 232, 168, 0)");
+      ctx.fillStyle = fg;
+      fillDot(ctx, 25, -10, 28 * flash + 8);
+      drawStarSparkle(ctx, 25, -10, 9 * flash + 4, "#ffffff");
+    }
+  } else if (pose === "wave") {
+    // Left flipper relaxed, right flipper waving a ruffled pink handkerchief!
+    drawSideFlippers(ctx, false, wave * 0.05);
+    drawSharkFace(ctx, lookX, lookY, blink, 11.6);
+
+    const hWave = Math.sin(timeSec * 8.2) * 0.28;
+    ctx.save();
+    ctx.translate(23, -8);
+    ctx.rotate(0.25 + hWave);
+    ctx.fillStyle = "#ffb2c8";
+    ctx.strokeStyle = OUTLINE;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.quadraticCurveTo(10, -8, 16, -2);
+    ctx.quadraticCurveTo(19, 6, 12, 10);
+    ctx.quadraticCurveTo(6, 13, 0, 4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    if (sad) {
+      // Cute glistening light-blue tear drops when waving goodbye
+      ctx.fillStyle = "#88d4ff";
+      fillOval(ctx, -16, -8, 2.1, 3.6, -0.35);
+      fillOval(ctx, 16, -8, 2.1, 3.6, 0.35);
+    }
+  } else if (pose === "wish") {
+    // Gazing upward with sparkling star eyes & clasped flippers
     ctx.fillStyle = OUTLINE;
-    fillDot(ctx, -13.8 + lookX * 0.5, ey, 2.1);
-    fillDot(ctx, 13.8 + lookX * 0.5, ey, 2.1);
+    fillDot(ctx, -2.6, -22, 1.05);
+    fillDot(ctx, 2.6, -22, 1.05);
+    drawStarSparkle(ctx, -12.5, -13, 4.4, "#ffe680");
+    drawStarSparkle(ctx, 12.5, -13, 4.4, "#ffe680");
+    drawSharkMouth(ctx, 0, -2.5, 8.6, 8.2, 3);
+
+    // Sweetly clasped flippers at chest
+    for (const side of [-1, 1]) {
+      ctx.save();
+      ctx.translate(side * 6.5, 11);
+      ctx.rotate(side * -0.45);
+      ctx.fillStyle = SHARK_BACK;
+      ctx.strokeStyle = OUTLINE;
+      ctx.lineWidth = 1.9;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 8.2, 4.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+    drawStarSparkle(ctx, -24, -20, 3.8 + Math.sin(timeSec * 7) * 1.0, "#ffeaa0");
+    drawStarSparkle(ctx, 24, -24, 3.2 + Math.cos(timeSec * 7) * 1.0, "#ffeaa0");
+  } else if (pose === "more") {
+    // Holding up cute sky-blue ceramic bowl asking for more fireworks! (`おかわり`)
+    drawSideFlippers(ctx, true, Math.sin(timeSec * 5.8) * 0.08);
+    drawSharkFace(ctx, lookX, lookY, blink, 12.8);
+
+    const bx = 26;
+    const by = -10 + Math.sin(timeSec * 5.8) * 2.0;
+    ctx.save();
+    ctx.translate(bx, by);
+    ctx.fillStyle = "#9cd2f9";
+    ctx.strokeStyle = OUTLINE;
+    ctx.lineWidth = 1.7;
+    ctx.beginPath();
+    ctx.moveTo(-10, -2);
+    ctx.lineTo(10, -2);
+    ctx.quadraticCurveTo(9, 8, 0, 8);
+    ctx.quadraticCurveTo(-9, 8, -10, -2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#ffffff";
+    fillOval(ctx, 0, -2, 8.8, 2.2);
+    ctx.restore();
+  } else {
+    // idle / happy / jump / cheer
+    drawSideFlippers(ctx, raised, pose === "cheer" ? wave * 0.16 : Math.sin(timeSec * 6.0) * 0.08);
+
+    if (pose === "cheer") {
+      for (const side of [-1, 1]) {
+        const gx = side * 29;
+        const gy = -15 + (side === 1 ? wave * 2.5 : -wave * 2.5);
+        const ang = side * (0.28 + wave * 0.14);
+        ctx.save();
+        ctx.translate(gx, gy);
+        ctx.rotate(ang);
+
+        const aura = ctx.createRadialGradient(0, -6, 1, 0, -6, 18);
+        aura.addColorStop(0, "rgba(255, 126, 182, 0.72)");
+        aura.addColorStop(1, "rgba(255, 126, 182, 0)");
+        ctx.fillStyle = aura;
+        fillDot(ctx, 0, -6, 18);
+
+        ctx.fillStyle = "#ff6ea8";
+        ctx.strokeStyle = "#fff0f6";
+        ctx.lineWidth = 1.0;
+        ctx.beginPath();
+        ctx.roundRect(-2.4, -14, 4.8, 17, 2.4);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    const mouthRy = pose === "jump" || pose === "cheer" ? 13.8 : pose === "happy" ? 12.6 : 11.2;
+    drawSharkFace(ctx, lookX, lookY, blink, mouthRy);
   }
-
-  // 8. Clean wide-open mouth with neat short white zigzag teeth!
-  const mouthRy = pose === "jump" || pose === "cheer" ? 13.8 : pose === "happy" ? 12.6 : 11.2;
-  drawSharkMouth(ctx, 0, -2.0, 11.4, mouthRy, 4);
-
-  // 9. Cute gill dashes on left cheek
-  drawGills(ctx, -20.5, 5.5, 1);
 
   ctx.restore();
 
-  // 10. Crisp frothy splash wave masking waterline on pop-up / jump
-  if (pose === "jump" || pose === "happy" || (emerge > 0.08 && emerge < 0.96)) {
+  if (pose === "happy" || pose === "jump" || (emerge > 0.08 && emerge < 0.96)) {
     drawSplashWave(ctx, waterY, timeSec, pose === "jump" ? 1.05 : 0.85);
   }
 

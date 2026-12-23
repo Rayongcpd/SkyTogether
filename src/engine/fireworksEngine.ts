@@ -1254,7 +1254,17 @@ export class FireworksEngine {
       if (rx.emoji.startsWith("shark:")) {
         const suffix = rx.emoji.slice(6);
         const pose: SharkPose =
-          suffix === "heart" ? "heart" : suffix === "cheer" ? "cheer" : "happy";
+          suffix === "heart"
+            ? "heart"
+            : suffix === "cheer"
+              ? "cheer"
+              : suffix === "toss"
+                ? "toss"
+                : suffix === "more"
+                  ? "more"
+                  : suffix === "cozy"
+                    ? "cozy"
+                    : "happy";
         drawCuteShark(ctx, x, rx.y - 6, 0.72, pose, timeSec);
       } else {
         ctx.font = "28px sans-serif";

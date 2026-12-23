@@ -64,7 +64,10 @@ const fireworks = new FireworksEngine({
   onBurst: (xNorm, intensity, yNorm = 0.4) =>
     audio.playBurst(xNorm, intensity, 0.14 + (1 - clamp(yNorm, 0, 1)) * 0.16),
   onCrackle: (xNorm) => audio.playCrackle(xNorm),
-  onFinaleComplete: () => audio.playFinaleApplause()
+  onFinaleComplete: () => {
+    audio.playFinaleApplause();
+    sharkBuddy.reactToFinaleComplete();
+  }
 });
 
 let settings: AppSettings = {
@@ -243,6 +246,8 @@ if (typeof ResizeObserver !== "undefined") {
 // ============================================================================
 const NICKNAME_KEY = "skytogether-nickname";
 let hasShownInitialLanternToast = false;
+let prevRoomCode: string | null = null;
+let prevMemberCount = 0;
 try {
   const savedNick = localStorage.getItem(NICKNAME_KEY);
   if (savedNick) {
@@ -256,6 +261,15 @@ try {
 const roomClient = new RoomClient({
   onStateChange: (state) => {
     syncRoomUI(el, state);
+    if (state.code && state.code === prevRoomCode) {
+      if (state.members.length > prevMemberCount) {
+        sharkBuddy.reactToMemberChange("join");
+      } else if (state.members.length < prevMemberCount) {
+        sharkBuddy.reactToMemberChange("leave");
+      }
+    }
+    prevRoomCode = state.code;
+    prevMemberCount = state.members.length;
     if (!state.code) {
       hasShownInitialLanternToast = false;
     }
@@ -299,6 +313,7 @@ const roomClient = new RoomClient({
       id: payload.id,
       persistent: isSpecial
     });
+    sharkBuddy.reactToLantern();
     showToast(
       el,
       isSpecial
@@ -330,6 +345,10 @@ const roomClient = new RoomClient({
       sharkBuddy.reactToHeart();
     } else if (payload.emoji === "shark:cheer") {
       sharkBuddy.reactToFinale();
+    } else if (payload.emoji === "shark:toss") {
+      sharkBuddy.reactToToss();
+    } else if (payload.emoji === "shark:more") {
+      sharkBuddy.reactToFinaleComplete();
     }
   },
   onWhisper: (payload) => {
@@ -351,6 +370,7 @@ function switchDestination(destId: DestinationId, broadcast = true): void {
     const sceneDpr = isWebGLActive() && webglEngine ? webglEngine.getOffscreenDpr() : dpr;
     scenes[currentDestId].init(width, height, horizonY, sceneDpr, settings.quality);
     audio.setAmbientKind(dest.water.ambientSound);
+    sharkBuddy.setScene(destId);
     updateLocationHeader(el, currentDestId);
     syncDockActiveStates(el, currentDestId, selectedShape, selectedPalette);
     el.sceneFade.classList.remove("active");
@@ -428,6 +448,7 @@ function startCountdown(seconds = 5, paletteId: string = selectedPalette, broadc
   countdownActive = true;
   clearCountdownTimers();
   closeAllPopovers();
+  sharkBuddy.reactToCountdown(safeSec);
 
   if (broadcast && roomClient.getState().code) {
     roomClient.sendCountdown(safeSec, paletteId);
@@ -461,6 +482,7 @@ function startCountdown(seconds = 5, paletteId: string = selectedPalette, broadc
     audio.playCountdownTick(true);
     // Launch locally only so peers don't re-broadcast duplicate finales
     fireworks.launchGrandFinale(paletteId);
+    sharkBuddy.reactToFinale();
   }, safeSec * 1000);
   countdownTimers.push(finaleId);
 
@@ -546,6 +568,7 @@ function syncMusicUI(): void {
   };
   el.musicStatusLabel.textContent = playing ? `กำลังเล่น • ${trackLabels[track]}` : "หยุดอยู่";
   el.toggleBeatSync.classList.toggle("active", music.isBeatSyncEnabled());
+  sharkBuddy.setMusicPlaying(playing);
 }
 
 const musicVizBars = Array.from(el.musicViz.querySelectorAll<HTMLElement>("span"));
@@ -597,6 +620,7 @@ function captureSnapshot(): void {
   link.download = `skytogether-${dest.id}-${stamp}.png`;
   link.href = out.toDataURL("image/png");
   link.click();
+  sharkBuddy.reactToPhoto();
   showToast(el, "บันทึกภาพหน้าจอแล้ว");
 }
 
@@ -1137,6 +1161,7 @@ function handleSendLantern(): void {
   const isSpecial = Boolean(roomState.isSpecial);
   const sender = roomState.code ? getMyName() : "";
   lanterns.spawnWish(text, sender, selectedLanternTint, { persistent: isSpecial });
+  sharkBuddy.reactToLantern();
   if (roomState.code) {
     roomClient.sendLantern(text, selectedLanternTint);
   }
@@ -1230,6 +1255,10 @@ el.reactionBar.querySelectorAll<HTMLButtonElement>(".react-btn").forEach((btn) =
       sharkBuddy.reactToHeart();
     } else if (emoji === "shark:cheer") {
       sharkBuddy.reactToFinale();
+    } else if (emoji === "shark:toss") {
+      sharkBuddy.reactToToss();
+    } else if (emoji === "shark:more") {
+      sharkBuddy.reactToFinaleComplete();
     }
     roomClient.sendReaction(emoji, xNorm);
   });
