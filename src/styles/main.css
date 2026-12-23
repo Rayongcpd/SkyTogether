@@ -40,6 +40,8 @@ input:focus-visible {
 }
 
 .stage {
+  --kb-offset: 0px;
+  --whisper-bar-bottom: calc(74px + env(safe-area-inset-bottom));
   position: fixed;
   inset: 0;
   width: 100%;
@@ -1331,6 +1333,15 @@ input:focus-visible {
   gap: 8px;
   max-width: min(360px, calc(100vw - 40px));
   pointer-events: none;
+  transition: bottom 0.22s ease;
+}
+
+.stage.whisper-open .whisper-stream {
+  bottom: calc(var(--whisper-bar-bottom) + 62px);
+}
+
+.stage.whisper-open .tap-hint {
+  opacity: 0;
 }
 
 .whisper-bubble {
@@ -1338,7 +1349,7 @@ input:focus-visible {
   align-items: baseline;
   gap: 7px;
   padding: 7px 14px;
-  border-radius: 999px;
+  border-radius: 18px;
   background: rgba(8, 16, 32, 0.50);
   border: 1px solid rgba(255, 228, 168, 0.22);
   backdrop-filter: blur(10px);
@@ -1368,7 +1379,7 @@ input:focus-visible {
 }
 
 @keyframes whisperFloat {
-  0% { opacity: 0; transform: translateY(14px) scale(0.96); }
+  0% { opacity: 0; transform: translateY(8px) scale(0.96); }
   10% { opacity: 0.96; transform: translateY(0) scale(1); }
   75% { opacity: 0.88; transform: translateY(-28px) scale(1); }
   100% { opacity: 0; transform: translateY(-48px) scale(0.98); }
@@ -1377,7 +1388,7 @@ input:focus-visible {
 /* Compact Whisper Input Bar */
 .whisper-bar {
   position: absolute;
-  bottom: calc(74px + env(safe-area-inset-bottom));
+  bottom: var(--whisper-bar-bottom);
   left: 50%;
   transform: translateX(-50%) translateY(10px);
   z-index: 25;
@@ -1389,7 +1400,7 @@ input:focus-visible {
   width: min(410px, calc(100vw - 28px));
   opacity: 0;
   pointer-events: none;
-  transition: opacity 0.22s ease, transform 0.22s ease;
+  transition: opacity 0.22s ease, transform 0.22s ease, bottom 0.2s ease;
 }
 
 .whisper-bar.open {
@@ -1577,4 +1588,30 @@ input:focus-visible {
     bottom: calc(74px + env(safe-area-inset-bottom));
     font-size: 12px;
   }
+
+  .stage {
+    --whisper-bar-bottom: calc(60px + env(safe-area-inset-bottom));
+  }
+
+  .whisper-stream {
+    bottom: calc(64px + env(safe-area-inset-bottom));
+    left: max(14px, env(safe-area-inset-left));
+    right: max(14px, env(safe-area-inset-right));
+    max-width: none;
+    gap: 6px;
+  }
+
+  .stage.whisper-open .whisper-stream {
+    bottom: calc(var(--whisper-bar-bottom) + 60px);
+  }
+
+  .whisper-bubble {
+    font-size: 12.5px;
+    padding: 6px 12px;
+    max-width: 100%;
+  }
+}
+
+.stage.kb-open {
+  --whisper-bar-bottom: calc(12px + var(--kb-offset, 0px));
 }

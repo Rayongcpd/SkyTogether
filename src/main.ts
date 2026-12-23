@@ -231,10 +231,32 @@ function rebuildAll(force = false): void {
   scenes[currentDestId].init(width, height, horizonY, sceneDpr, settings.quality);
 }
 
-const scheduleRebuild = () => rebuildAll(false);
+function updateKeyboardOffset(): void {
+  const vv = window.visualViewport;
+  if (!vv) return;
+  const stageH = el.stage.getBoundingClientRect().height || window.innerHeight;
+  const kbOffset = Math.max(0, Math.round(stageH - (vv.offsetTop + vv.height)));
+  const isKbOpen = kbOffset > 80 && (vv.scale ?? 1) <= 1.05;
+  el.stage.classList.toggle("kb-open", isKbOpen);
+  el.stage.style.setProperty("--kb-offset", isKbOpen ? `${kbOffset}px` : "0px");
+}
+
+function setWhisperBarOpen(open: boolean): void {
+  el.whisperBar.classList.toggle("open", open);
+  el.stage.classList.toggle("whisper-open", open);
+  el.whisperBtn.classList.toggle("active", open);
+  updateKeyboardOffset();
+}
+
+const scheduleRebuild = () => {
+  rebuildAll(false);
+  updateKeyboardOffset();
+};
 window.addEventListener("resize", scheduleRebuild);
 window.addEventListener("load", scheduleRebuild);
 window.addEventListener("orientationchange", () => window.setTimeout(scheduleRebuild, 120));
+window.visualViewport?.addEventListener("resize", updateKeyboardOffset);
+window.visualViewport?.addEventListener("scroll", updateKeyboardOffset);
 window.visualViewport?.addEventListener("resize", scheduleRebuild);
 if (typeof ResizeObserver !== "undefined") {
   const stageResizeObserver = new ResizeObserver(scheduleRebuild);
@@ -424,7 +446,7 @@ function closeAllPopovers(): void {
   el.settingsPopover.classList.remove("open");
   el.showStudioPopover.classList.remove("open");
   el.musicPopover.classList.remove("open");
-  el.whisperBar.classList.remove("open");
+  setWhisperBarOpen(false);
   el.destPopover.classList.remove("open");
   el.destPickerBtn.classList.remove("open");
   el.fireworkPopover.classList.remove("open");
@@ -1044,7 +1066,7 @@ function toggleWhisperBar(): void {
   const willOpen = !el.whisperBar.classList.contains("open");
   closeAllPopovers();
   if (willOpen) {
-    el.whisperBar.classList.add("open");
+    setWhisperBarOpen(true);
     el.whisperInput.focus();
   }
 }
@@ -1062,8 +1084,13 @@ function handleSendWhisper(): void {
 }
 
 el.whisperBtn.addEventListener("click", toggleWhisperBar);
-el.closeWhisperBtn.addEventListener("click", () => el.whisperBar.classList.remove("open"));
+el.closeWhisperBtn.addEventListener("click", () => {
+  setWhisperBarOpen(false);
+  el.whisperInput.blur();
+});
 el.sendWhisperBtn.addEventListener("click", handleSendWhisper);
+el.whisperInput.addEventListener("focus", () => window.setTimeout(updateKeyboardOffset, 120));
+el.whisperInput.addEventListener("blur", () => window.setTimeout(updateKeyboardOffset, 120));
 el.whisperInput.addEventListener("keydown", (e) => {
   if (e.key === "Enter") handleSendWhisper();
 });
