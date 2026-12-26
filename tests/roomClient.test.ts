@@ -298,4 +298,96 @@ describe("RoomClient reliability", () => {
 
     client.dispose();
   });
+
+  it("sends profileKey, updates statuses, and handles statuses_updated and profile_switched", async () => {
+    FakeWebSocket.instances = [];
+    FakeWebSocket.onConstruct = (ws) => {
+      setTimeout(() => ws.serverOpen(), 5);
+    };
+
+    const statusEvents: unknown[] = [];
+    const profileEvents: unknown[] = [];
+    const { cb } = makeCallbacks();
+    cb.onStatusesUpdated = (p) => statusEvents.push(p);
+    cb.onProfileResolved = (p) => profileEvents.push(p);
+
+    const client = new RoomClient(cb, {
+      WebSocketImpl: FakeWebSocket as unknown as typeof WebSocket,
+      wsUrl: "wss://example.com/ws",
+      protocol: "https:",
+      profileKey: "min99"
+    });
+
+    expect(client.getProfileKey()).toBe("MIN99");
+
+    await client.joinRoom("VIP999", "มิน", "rayong", false);
+    const ws = FakeWebSocket.instances[0];
+    expect(ws.sent[0]).toMatchObject({
+      type: "join_room",
+      code: "VIP999",
+      profileKey: "MIN99",
+      hasCustomName: false
+    });
+
+    ws.serverMessage({
+      type: "room_joined",
+      code: "VIP999",
+      memberId: "m1",
+      profileId: "pid-min",
+      resolvedName: "มินเดิม",
+      destinationId: "rayong",
+      members: [{ id: "m1", name: "มินเดิม", profileId: "pid-min" }],
+      statuses: [{ profileId: "pid-min", name: "มินเดิม", emoji: "🏠", text: "ถึงบ้านแล้ว", updatedAt: 1000, online: true }],
+      isSpecial: true,
+      lanterns: []
+    });
+
+    expect(client.getState().profileId).toBe("pid-min");
+    expect(client.getState().statuses).toHaveLength(1);
+    expect(profileEvents.at(-1)).toMatchObject({
+      profileId: "pid-min",
+      resolvedName: "มินเดิม",
+      switched: false
+    });
+
+    client.updateStatus("🌊", "ออกไปดูทะเล");
+    expect(ws.sent.at(-1)).toMatchObject({
+      type: "update_status",
+      emoji: "🌊",
+      text: "ออกไปดูทะเล"
+    });
+
+    ws.serverMessage({
+      type: "statuses_updated",
+      statuses: [{ profileId: "pid-min", name: "มินเดิม", emoji: "🌊", text: "ออกไปดูทะเล", updatedAt: 2000, online: true }],
+      updatedBy: { profileId: "pid-min", name: "มินเดิม", emoji: "🌊", text: "ออกไปดูทะเล" }
+    });
+    expect(client.getState().statuses[0].text).toBe("ออกไปดูทะเล");
+    expect(statusEvents.length).toBeGreaterThanOrEqual(2);
+
+    expect(client.switchProfile("ab")).toBe(false);
+    expect(client.switchProfile("SKY77", false)).toBe(true);
+    expect(client.getProfileKey()).toBe("SKY77");
+    expect(ws.sent.at(-1)).toMatchObject({
+      type: "switch_profile",
+      profileKey: "SKY77",
+      hasCustomName: false
+    });
+
+    ws.serverMessage({
+      type: "profile_switched",
+      profileId: "pid-sky77",
+      resolvedName: "ฟ้า",
+      statuses: [{ profileId: "pid-sky77", name: "ฟ้า", emoji: "🚗", text: "กำลังเดินทาง", updatedAt: 3000, online: true }],
+      members: [{ id: "m1", name: "ฟ้า", profileId: "pid-sky77" }]
+    });
+    expect(client.getState().profileId).toBe("pid-sky77");
+    expect(profileEvents.at(-1)).toMatchObject({
+      profileId: "pid-sky77",
+      resolvedName: "ฟ้า",
+      switched: true
+    });
+
+    client.dispose();
+  });
 });

@@ -623,4 +623,213 @@ describe("Watch Together room manager", () => {
     expect(manager.getRoom("VIP999")?.members).toHaveLength(1);
     expect(manager.getRoom("VIP999")?.members[0].name).toBe("Alice");
   });
+
+  it("persists statuses by deterministic profileId across devices, renames, and switch_profile", async () => {
+    const upserted: Record<string, unknown>[] = [];
+    const deleted: string[] = [];
+
+    const mockStore = {
+      async loadRoom() {
+        return {
+          destinationId: "rayong",
+          lanterns: [],
+          statuses: [
+            {
+              profileId: "existing-profile-check",
+              name: "SavedFriend",
+              emoji: "🌊",
+              text: "ออกไปดูทะเล",
+              updatedAt: 1797950000000
+            }
+          ]
+        };
+      },
+      async saveDestination() {},
+      async insertLantern() {},
+      async upsertLanterns() {},
+      async deleteLantern() {},
+      async clearLanterns() {},
+      async upsertStatus(_code: string, status: Record<string, unknown>) {
+        upserted.push({ ...status });
+      },
+      async deleteStatus(_code: string, profileId: string) {
+        deleted.push(profileId);
+      }
+    };
+
+    const manager = createRoomManager({
+      specialRoomCode: "VIP999",
+      store: mockStore,
+      cleanupGraceMs: 0
+    });
+
+    // Device 1 (phone) joins with PIN "MIN99"
+    const phone = makeFakeSocket();
+    manager.handleMessage(phone, JSON.stringify({
+      type: "join_room",
+      code: "VIP999",
+      name: "มิน",
+      clientId: "phone-1",
+      profileKey: "min99",
+      hasCustomName: true
+    }));
+    await new Promise((r) => setTimeout(r, 20));
+
+    const phoneJoin = phone.sent.at(-1) as {
+      type: string;
+      profileId: string;
+      statuses: Array<{ profileId: string; name: string; text: string }>;
+    };
+    expect(phoneJoin.type).toBe("room_joined");
+    expect(phoneJoin.profileId).toBeTruthy();
+    // Never leaks raw profileKey
+    expect(JSON.stringify(phoneJoin)).not.toContain("MIN99");
+    expect(JSON.stringify(phoneJoin)).not.toContain("min99");
+    // Hydrated status from mockStore is present
+    expect(phoneJoin.statuses.some((s) => s.text === "ออกไปดูทะเล")).toBe(true);
+
+    // Phone sets status
+    manager.handleMessage(phone, JSON.stringify({
+      type: "update_status",
+      emoji: "🏠",
+      text: "ถึงบ้านแล้ว"
+    }));
+    const statusBroadcast = phone.sent.at(-1) as {
+      type: string;
+      statuses: Array<{ profileId: string; name: string; emoji: string; text: string; online: boolean }>;
+      updatedBy: { profileId: string; name: string; emoji: string; text: string };
+    };
+    expect(statusBroadcast.type).toBe("statuses_updated");
+    expect(statusBroadcast.updatedBy).toMatchObject({
+      profileId: phoneJoin.profileId,
+      name: "มิน",
+      emoji: "🏠",
+      text: "ถึงบ้านแล้ว"
+    });
+    expect(upserted.at(-1)).toMatchObject({
+      profileId: phoneJoin.profileId,
+      name: "มิน",
+      emoji: "🏠",
+      text: "ถึงบ้านแล้ว"
+    });
+
+    // Rename preserves exact same profileId and updates existing status record
+    manager.handleMessage(phone, JSON.stringify({ type: "update_name", name: "มินเอง" }));
+    const renamedState = phone.sent.at(-1) as {
+      statuses: Array<{ profileId: string; name: string; text: string }>;
+    };
+    const minEntries = renamedState.statuses.filter((s) => s.profileId === phoneJoin.profileId);
+    expect(minEntries).toHaveLength(1);
+    expect(minEntries[0].name).toBe("มินเอง");
+    expect(minEntries[0].text).toBe("ถึงบ้านแล้ว");
+
+    // Phone disconnects; special room retains saved status offline
+    manager.handleClose(phone);
+    const offlineStatuses = manager.getRoom("VIP999")?.statuses ?? [];
+    const offlineMin = offlineStatuses.find((s: { profileId: string }) => s.profileId === phoneJoin.profileId);
+    expect(offlineMin).toMatchObject({ name: "มินเอง", text: "ถึงบ้านแล้ว", online: false });
+
+    // Device 2 (laptop) joins with same PIN and no custom name -> resolves same profileId & saved name
+    const laptop = makeFakeSocket();
+    manager.handleMessage(laptop, JSON.stringify({
+      type: "join_room",
+      code: "VIP999",
+      name: "เพื่อน",
+      clientId: "laptop-1",
+      profileKey: "MIN99",
+      hasCustomName: false
+    }));
+    const laptopJoin = laptop.sent.at(-1) as {
+      profileId: string;
+      resolvedName: string;
+      statuses: Array<{ profileId: string; name: string; text: string; online: boolean }>;
+    };
+    expect(laptopJoin.profileId).toBe(phoneJoin.profileId);
+    expect(laptopJoin.resolvedName).toBe("มินเอง");
+    expect(laptopJoin.statuses.filter((s) => s.profileId === phoneJoin.profileId)).toHaveLength(1);
+    expect(laptopJoin.statuses.find((s) => s.profileId === phoneJoin.profileId)?.online).toBe(true);
+
+    // Device 3 starts with another PIN, then calls switch_profile to MIN99
+    const tablet = makeFakeSocket();
+    manager.handleMessage(tablet, JSON.stringify({
+      type: "join_room",
+      code: "VIP999",
+      name: "เพื่อน",
+      clientId: "tablet-1",
+      profileKey: "OTHER1",
+      hasCustomName: false
+    }));
+    const otherProfileId = (tablet.sent.at(-1) as { profileId: string }).profileId;
+    expect(otherProfileId).not.toBe(phoneJoin.profileId);
+
+    manager.handleMessage(tablet, JSON.stringify({
+      type: "switch_profile",
+      profileKey: "MIN99",
+      hasCustomName: false
+    }));
+    const switchedMsg = tablet.sent.at(-1) as {
+      type: string;
+      profileId: string;
+      resolvedName: string;
+    };
+    expect(switchedMsg).toMatchObject({
+      type: "profile_switched",
+      profileId: phoneJoin.profileId,
+      resolvedName: "มินเอง"
+    });
+
+    // Clearing status deletes it from room and Supabase store
+    manager.handleMessage(tablet, JSON.stringify({
+      type: "update_status",
+      emoji: "🏠",
+      text: ""
+    }));
+    expect(deleted).toContain(phoneJoin.profileId);
+    expect(
+      (manager.getRoom("VIP999")?.statuses ?? []).some(
+        (s: { profileId: string }) => s.profileId === phoneJoin.profileId
+      )
+    ).toBe(false);
+  });
+
+  it("clears non-special room status on disconnect and rejects short switch_profile PINs", () => {
+    const manager = createRoomManager({ cleanupGraceMs: 0 });
+    const host = makeFakeSocket();
+    const guest = makeFakeSocket();
+
+    manager.handleMessage(host, JSON.stringify({
+      type: "create_room",
+      name: "Host",
+      profileKey: "HOST99"
+    }));
+    const code = (host.sent.at(-1) as { code: string }).code;
+
+    manager.handleMessage(guest, JSON.stringify({
+      type: "join_room",
+      code,
+      name: "Guest",
+      profileKey: "GUES99"
+    }));
+
+    // Short PIN rejected
+    manager.handleMessage(guest, JSON.stringify({
+      type: "switch_profile",
+      profileKey: "AB"
+    }));
+    expect(guest.sent.at(-1)).toMatchObject({
+      type: "error",
+      code: "INVALID_PROFILE_KEY"
+    });
+
+    // Guest sets status then leaves normal room -> status removed
+    manager.handleMessage(guest, JSON.stringify({
+      type: "update_status",
+      emoji: "🚗",
+      text: "กำลังเดินทาง"
+    }));
+    expect(manager.getRoom(code)?.statuses).toHaveLength(1);
+
+    manager.handleClose(guest);
+    expect(manager.getRoom(code)?.statuses).toHaveLength(0);
+  });
 });

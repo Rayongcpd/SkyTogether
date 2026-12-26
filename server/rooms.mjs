@@ -5,6 +5,7 @@ import { WebSocketServer } from "ws";
 import { createSupabaseStore } from "./supabaseStore.mjs";
 
 const MAX_SAVED_LANTERNS = 30;
+const MAX_SAVED_STATUSES = 30;
 const ROOM_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const VALID_TINTS = new Set(["gold", "rose", "jade", "shark"]);
 const VALID_DESTINATIONS = new Set([
@@ -53,6 +54,42 @@ function sanitizeClientId(raw) {
   return String(raw ?? "").trim().slice(0, 64);
 }
 
+function sanitizeProfileKey(raw) {
+  return String(raw ?? "")
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9_-]/g, "")
+    .slice(0, 32);
+}
+
+function deriveProfileId(profileKey) {
+  return crypto
+    .createHash("sha256")
+    .update(`sky-profile-v1:${profileKey}`)
+    .digest("hex")
+    .slice(0, 24);
+}
+
+function sanitizeStatusEmoji(raw) {
+  const cleaned = String(raw ?? "").trim().slice(0, 8);
+  return cleaned || "✨";
+}
+
+function sanitizeStatusText(raw) {
+  return String(raw ?? "").trim().slice(0, 40);
+}
+
+function sanitizeStatusRecord(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const profileId = String(raw.profileId ?? "").trim().slice(0, 64);
+  const text = sanitizeStatusText(raw.text);
+  if (!profileId || !text) return null;
+  const name = sanitizeName(raw.name);
+  const emoji = sanitizeStatusEmoji(raw.emoji);
+  const updatedAt = Number.isFinite(Number(raw.updatedAt)) ? Number(raw.updatedAt) : Date.now();
+  return { profileId, name, emoji, text, updatedAt };
+}
+
 function generateCode(existingRooms, forbiddenCode = "") {
   for (let attempt = 0; attempt < 100; attempt++) {
     let code = "";
@@ -95,7 +132,7 @@ export function createRoomManager(options = {}) {
   let hydrated = false;
   let hydratePromise = null;
 
-  /** @type {Map<string, { code: string, destinationId: string, updatedAt: number, members: Map<string, { id: string, name: string, ws: any, clientId: string }>, lanterns: Array<{ id: string, text: string, tint: string, senderName: string, createdAt: number }>, cleanupTimer: any }>} */
+  /** @type {Map<string, { code: string, destinationId: string, updatedAt: number, members: Map<string, { id: string, name: string, ws: any, clientId: string, profileId: string }>, lanterns: Array<{ id: string, text: string, tint: string, senderName: string, createdAt: number }>, statuses: Map<string, { profileId: string, name: string, emoji: string, text: string, updatedAt: number }>, cleanupTimer: any }>} */
   const rooms = new Map();
   /** @type {WeakMap<any, { code: string, memberId: string }>} */
   const socketMeta = new WeakMap();
@@ -116,6 +153,13 @@ export function createRoomManager(options = {}) {
       const lanterns = Array.isArray(savedRoom.lanterns)
         ? savedRoom.lanterns.map(sanitizeLanternRecord).filter(Boolean).slice(-MAX_SAVED_LANTERNS)
         : [];
+      const statuses = new Map();
+      if (Array.isArray(savedRoom.statuses)) {
+        for (const item of savedRoom.statuses) {
+          const clean = sanitizeStatusRecord(item);
+          if (clean) statuses.set(clean.profileId, clean);
+        }
+      }
       rooms.set(specialCode, {
         code: specialCode,
         destinationId: sanitizeDestination(savedRoom.destinationId),
@@ -123,6 +167,7 @@ export function createRoomManager(options = {}) {
         updatedAt: Date.now(),
         members: new Map(),
         lanterns,
+        statuses,
         cleanupTimer: null
       });
     } catch {
@@ -140,6 +185,7 @@ export function createRoomManager(options = {}) {
         [specialCode]: {
           destinationId: room.destinationId,
           lanterns: room.lanterns.slice(-MAX_SAVED_LANTERNS),
+          statuses: Array.from(room.statuses.values()).slice(-MAX_SAVED_STATUSES),
           updatedAt: Date.now()
         }
       };
@@ -172,6 +218,17 @@ export function createRoomManager(options = {}) {
               .sort((a, b) => a.createdAt - b.createdAt)
               .slice(-MAX_SAVED_LANTERNS);
           }
+          if (Array.isArray(remote.statuses) && remote.statuses.length > 0) {
+            for (const item of remote.statuses) {
+              const clean = sanitizeStatusRecord(item);
+              if (!clean) continue;
+              const existing = room.statuses.get(clean.profileId);
+              if (!existing || clean.updatedAt >= existing.updatedAt) {
+                room.statuses.set(clean.profileId, clean);
+              }
+            }
+            trimRoomStatuses(room);
+          }
           persistState();
           hydrated = true;
         }
@@ -197,11 +254,54 @@ export function createRoomManager(options = {}) {
         updatedAt: Date.now(),
         members: new Map(),
         lanterns: [],
+        statuses: new Map(),
         cleanupTimer: null
       };
       rooms.set(code, room);
     }
     return room;
+  }
+
+  function getOnlineProfileIds(room) {
+    const onlineIds = new Set();
+    for (const m of room.members.values()) {
+      if (m.profileId && (!m.ws || m.ws.readyState === 1)) {
+        onlineIds.add(m.profileId);
+      }
+    }
+    return onlineIds;
+  }
+
+  function trimRoomStatuses(room) {
+    if (room.statuses.size <= MAX_SAVED_STATUSES) return;
+    const onlineIds = getOnlineProfileIds(room);
+    const entries = Array.from(room.statuses.values()).sort((a, b) => {
+      const ao = onlineIds.has(a.profileId) ? 1 : 0;
+      const bo = onlineIds.has(b.profileId) ? 1 : 0;
+      if (ao !== bo) return ao - bo; // evict offline first
+      return a.updatedAt - b.updatedAt; // evict oldest first
+    });
+    while (room.statuses.size > MAX_SAVED_STATUSES && entries.length > 0) {
+      const victim = entries.shift();
+      if (victim) room.statuses.delete(victim.profileId);
+    }
+  }
+
+  function serializeStatuses(room) {
+    const onlineIds = getOnlineProfileIds(room);
+    return Array.from(room.statuses.values())
+      .map((s) => ({
+        profileId: s.profileId,
+        name: s.name,
+        emoji: s.emoji,
+        text: s.text,
+        updatedAt: s.updatedAt,
+        online: onlineIds.has(s.profileId)
+      }))
+      .sort((a, b) => {
+        if (a.online !== b.online) return a.online ? -1 : 1;
+        return b.updatedAt - a.updatedAt;
+      });
   }
 
   function safeSend(ws, payload) {
@@ -214,10 +314,15 @@ export function createRoomManager(options = {}) {
   }
 
   function serializeMembers(room) {
-    return Array.from(room.members.values()).map((m) => ({
-      id: m.id,
-      name: m.name
-    }));
+    return Array.from(room.members.values()).map((m) => {
+      const saved = m.profileId ? room.statuses.get(m.profileId) : null;
+      return {
+        id: m.id,
+        name: m.name,
+        profileId: m.profileId,
+        status: saved ? { emoji: saved.emoji, text: saved.text, updatedAt: saved.updatedAt } : null
+      };
+    });
   }
 
   function broadcast(room, payload, excludeMemberId = null) {
@@ -263,6 +368,13 @@ export function createRoomManager(options = {}) {
     pruneDeadMembers(room);
     room.updatedAt = Date.now();
 
+    if (!isSpecialCode(room.code) && leaving?.profileId) {
+      const stillPresent = Array.from(room.members.values()).some((m) => m.profileId === leaving.profileId);
+      if (!stillPresent) {
+        room.statuses.delete(leaving.profileId);
+      }
+    }
+
     if (room.members.size === 0) {
       clearCleanup(room);
       // Never delete the configured special room so saved lanterns stay waiting
@@ -287,12 +399,24 @@ export function createRoomManager(options = {}) {
         code: room.code,
         destinationId: room.destinationId,
         members: serializeMembers(room),
+        statuses: serializeStatuses(room),
         leftName: leaving?.name ?? "เพื่อน"
       });
     }
   }
 
-  function joinMemberToRoom(ws, room, name, created, clientId = "") {
+  function resolveMemberProfileId(profileKey, clientId, memberId) {
+    const cleanKey = sanitizeProfileKey(profileKey);
+    if (cleanKey.length >= 4) {
+      return deriveProfileId(cleanKey);
+    }
+    if (clientId) {
+      return deriveProfileId(`client:${clientId}`);
+    }
+    return memberId;
+  }
+
+  function joinMemberToRoom(ws, room, name, created, clientId = "", profileKey = "", hasCustomName = true) {
     clearCleanup(room);
     pruneDeadMembers(room);
 
@@ -313,20 +437,35 @@ export function createRoomManager(options = {}) {
     }
 
     const memberId = crypto.randomUUID();
-    const cleanName = sanitizeName(name);
+    const profileId = resolveMemberProfileId(profileKey, clientId, memberId);
+    const savedStatus = room.statuses.get(profileId);
     const special = isSpecialCode(room.code);
-    room.members.set(memberId, { id: memberId, name: cleanName, ws, clientId });
+    const cleanName = !hasCustomName && savedStatus?.name ? savedStatus.name : sanitizeName(name);
+
+    if (savedStatus && hasCustomName && savedStatus.name !== cleanName) {
+      savedStatus.name = cleanName;
+      if (special) {
+        persistState();
+        store?.upsertStatus?.(room.code, savedStatus);
+      }
+    }
+
+    room.members.set(memberId, { id: memberId, name: cleanName, ws, clientId, profileId });
     room.updatedAt = Date.now();
     socketMeta.set(ws, { code: room.code, memberId });
 
     const members = serializeMembers(room);
+    const statuses = serializeStatuses(room);
     safeSend(ws, {
       type: "room_joined",
       code: room.code,
       memberId,
+      profileId,
+      resolvedName: cleanName,
       destinationId: room.destinationId,
       autoShow: Boolean(room.autoShow),
       members,
+      statuses,
       isSpecial: special,
       hasCloudStore: Boolean(store),
       lanterns: special ? room.lanterns : [],
@@ -338,7 +477,8 @@ export function createRoomManager(options = {}) {
         type: "room_state",
         code: room.code,
         destinationId: room.destinationId,
-        members
+        members,
+        statuses
       };
       if (!replacedExisting) {
         statePayload.joinedName = cleanName;
@@ -366,7 +506,8 @@ export function createRoomManager(options = {}) {
       leaveCurrentRoom(ws);
       const code = generateCode(rooms, specialCode);
       const room = ensureRoom(code, msg.destinationId);
-      joinMemberToRoom(ws, room, msg.name, true, sanitizeClientId(msg.clientId));
+      const hasCustomName = msg.hasCustomName !== false;
+      joinMemberToRoom(ws, room, msg.name, true, sanitizeClientId(msg.clientId), msg.profileKey, hasCustomName);
       return;
     }
 
@@ -379,6 +520,8 @@ export function createRoomManager(options = {}) {
 
       const special = isSpecialCode(code);
       const clientId = sanitizeClientId(msg.clientId);
+      const profileKey = msg.profileKey;
+      const hasCustomName = msg.hasCustomName !== false;
       const proceedJoin = () => {
         if (ws.readyState !== 1) return;
 
@@ -400,21 +543,35 @@ export function createRoomManager(options = {}) {
         if (existingMeta && existingMeta.code === code) {
           const existingMember = room.members.get(existingMeta.memberId);
           if (existingMember) {
-            const cleanName = sanitizeName(msg.name);
+            const nextProfileId = resolveMemberProfileId(profileKey, clientId, existingMember.id);
+            existingMember.profileId = nextProfileId;
+            const savedStatus = room.statuses.get(nextProfileId);
+            const cleanName = !hasCustomName && savedStatus?.name ? savedStatus.name : sanitizeName(msg.name);
             const nameChanged = existingMember.name !== cleanName;
             existingMember.name = cleanName;
             if (clientId) existingMember.clientId = clientId;
+            if (savedStatus && hasCustomName && savedStatus.name !== cleanName) {
+              savedStatus.name = cleanName;
+              if (special) {
+                persistState();
+                store?.upsertStatus?.(room.code, savedStatus);
+              }
+            }
             room.updatedAt = Date.now();
             pruneDeadMembers(room);
 
             const members = serializeMembers(room);
+            const statuses = serializeStatuses(room);
             safeSend(ws, {
               type: "room_joined",
               code: room.code,
               memberId: existingMember.id,
+              profileId: existingMember.profileId,
+              resolvedName: cleanName,
               destinationId: room.destinationId,
               autoShow: Boolean(room.autoShow),
               members,
+              statuses,
               isSpecial: special,
               hasCloudStore: Boolean(store),
               lanterns: special ? room.lanterns : [],
@@ -425,7 +582,8 @@ export function createRoomManager(options = {}) {
                 type: "room_state",
                 code: room.code,
                 destinationId: room.destinationId,
-                members
+                members,
+                statuses
               });
             }
             return;
@@ -433,7 +591,7 @@ export function createRoomManager(options = {}) {
         }
 
         leaveCurrentRoom(ws);
-        joinMemberToRoom(ws, room, msg.name, created, clientId);
+        joinMemberToRoom(ws, room, msg.name, created, clientId, profileKey, hasCustomName);
       };
 
       if (special && store && !hydrated) {
@@ -467,12 +625,132 @@ export function createRoomManager(options = {}) {
         if (newName === member.name) return;
         member.name = newName;
         room.updatedAt = Date.now();
+        const existingStatus = room.statuses.get(member.profileId);
+        if (existingStatus) {
+          existingStatus.name = newName;
+          if (special) {
+            persistState();
+            store?.upsertStatus?.(room.code, existingStatus);
+          }
+        }
         broadcast(room, {
           type: "room_state",
           code: room.code,
           destinationId: room.destinationId,
-          members: serializeMembers(room)
+          members: serializeMembers(room),
+          statuses: serializeStatuses(room)
         });
+        break;
+      }
+      case "update_status": {
+        const text = sanitizeStatusText(msg.text);
+        const emoji = sanitizeStatusEmoji(msg.emoji);
+        if (!text) {
+          room.statuses.delete(member.profileId);
+          room.updatedAt = Date.now();
+          if (special) {
+            persistState();
+            store?.deleteStatus?.(room.code, member.profileId);
+          }
+          broadcast(room, {
+            type: "statuses_updated",
+            statuses: serializeStatuses(room),
+            members: serializeMembers(room),
+            updatedBy: null
+          });
+          break;
+        }
+        const record = {
+          profileId: member.profileId,
+          name: member.name,
+          emoji,
+          text,
+          updatedAt: Date.now()
+        };
+        room.statuses.set(member.profileId, record);
+        trimRoomStatuses(room);
+        room.updatedAt = Date.now();
+        if (special) {
+          persistState();
+          store?.upsertStatus?.(room.code, record);
+        }
+        broadcast(room, {
+          type: "statuses_updated",
+          statuses: serializeStatuses(room),
+          members: serializeMembers(room),
+          updatedBy: {
+            profileId: record.profileId,
+            name: record.name,
+            emoji: record.emoji,
+            text: record.text
+          }
+        });
+        break;
+      }
+      case "delete_status": {
+        const targetId = String(msg.profileId ?? "").trim();
+        if (!targetId) return;
+        if (targetId !== member.profileId && !special) return;
+        room.statuses.delete(targetId);
+        room.updatedAt = Date.now();
+        if (special) {
+          persistState();
+          store?.deleteStatus?.(room.code, targetId);
+        }
+        broadcast(room, {
+          type: "statuses_updated",
+          statuses: serializeStatuses(room),
+          members: serializeMembers(room),
+          updatedBy: null
+        });
+        break;
+      }
+      case "switch_profile": {
+        const cleanKey = sanitizeProfileKey(msg.profileKey);
+        if (cleanKey.length < 4) {
+          safeSend(ws, {
+            type: "error",
+            code: "INVALID_PROFILE_KEY",
+            message: "รหัสส่วนตัวต้องมีตัวอักษรหรือตัวเลขอย่างน้อย 4 ตัว"
+          });
+          return;
+        }
+        const newProfileId = deriveProfileId(cleanKey);
+        const hasCustomName = msg.hasCustomName !== false;
+        member.profileId = newProfileId;
+        const savedStatus = room.statuses.get(newProfileId);
+        if (savedStatus) {
+          if (!hasCustomName && savedStatus.name) {
+            member.name = savedStatus.name;
+          } else if (hasCustomName && savedStatus.name !== member.name) {
+            savedStatus.name = member.name;
+            if (special) {
+              persistState();
+              store?.upsertStatus?.(room.code, savedStatus);
+            }
+          }
+        }
+        room.updatedAt = Date.now();
+        const members = serializeMembers(room);
+        const statuses = serializeStatuses(room);
+        safeSend(ws, {
+          type: "profile_switched",
+          profileId: newProfileId,
+          resolvedName: member.name,
+          members,
+          statuses
+        });
+        broadcast(
+          room,
+          {
+            type: "room_state",
+            code: room.code,
+            destinationId: room.destinationId,
+            members,
+            statuses
+          },
+          member.id
+        );
         break;
       }
       case "switch_destination": {
@@ -746,6 +1024,7 @@ export function createRoomManager(options = {}) {
         destinationId: r.destinationId,
         autoShow: Boolean(r.autoShow),
         members: serializeMembers(r),
+        statuses: serializeStatuses(r),
         isSpecial: isSpecialCode(r.code),
         lanterns: [...r.lanterns]
       };

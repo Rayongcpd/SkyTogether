@@ -23,3 +23,18 @@ create index if not exists sky_lanterns_room_created_idx
 -- Only the SkyTogether backend server using SUPABASE_SECRET_KEY / service_role key can read or write.
 alter table public.sky_rooms enable row level security;
 alter table public.sky_lanterns enable row level security;
+
+create table if not exists public.sky_statuses (
+  room_code text not null,
+  profile_id text not null,
+  display_name text not null,
+  emoji text not null default '✨',
+  status_text text not null default '',
+  updated_at timestamptz not null default now(),
+  primary key (room_code, profile_id)
+);
+
+create index if not exists sky_statuses_room_updated_idx
+  on public.sky_statuses (room_code, updated_at desc);
+
+alter table public.sky_statuses enable row level security;

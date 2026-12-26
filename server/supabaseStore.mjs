@@ -73,7 +73,34 @@ export function createSupabaseStore(options = {}) {
               .reverse() // oldest -> newest
           : [];
 
-        return { destinationId, lanterns };
+        // Load statuses independently so missing sky_statuses table never breaks room/lanterns loading
+        let statuses = [];
+        try {
+          const statusesRes = await request(
+            `/sky_statuses?room_code=eq.${encodedRoom}&select=profile_id,display_name,emoji,status_text,updated_at&order=updated_at.desc&limit=50`
+          );
+          if (statusesRes.status !== 204) {
+            const statusRows = await statusesRes.json();
+            if (Array.isArray(statusRows)) {
+              statuses = statusRows
+                .map((row) => ({
+                  profileId: String(row.profile_id ?? "").trim(),
+                  name: String(row.display_name ?? "เพื่อน").trim() || "เพื่อน",
+                  emoji: String(row.emoji ?? "✨").trim() || "✨",
+                  text: String(row.status_text ?? "").trim(),
+                  updatedAt: row.updated_at ? Date.parse(row.updated_at) || Date.now() : Date.now()
+                }))
+                .filter((item) => item.profileId && item.text);
+            }
+          }
+        } catch (statusErr) {
+          console.warn(
+            "Supabase loadStatuses skipped:",
+            statusErr instanceof Error ? statusErr.message : statusErr
+          );
+        }
+
+        return { destinationId, lanterns, statuses };
       } catch (err) {
         console.warn("Supabase loadRoom failed:", err instanceof Error ? err.message : err);
         return null;
@@ -159,6 +186,38 @@ export function createSupabaseStore(options = {}) {
         });
       } catch (err) {
         console.warn("Supabase clearLanterns failed:", err instanceof Error ? err.message : err);
+      }
+    },
+
+    async upsertStatus(roomCode, status) {
+      try {
+        await request("/sky_statuses?on_conflict=room_code,profile_id", {
+          method: "POST",
+          headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
+          body: JSON.stringify({
+            room_code: roomCode,
+            profile_id: status.profileId,
+            display_name: status.name,
+            emoji: status.emoji,
+            status_text: status.text,
+            updated_at: new Date(status.updatedAt).toISOString()
+          })
+        });
+      } catch (err) {
+        console.warn("Supabase upsertStatus failed:", err instanceof Error ? err.message : err);
+      }
+    },
+
+    async deleteStatus(roomCode, profileId) {
+      const encodedRoom = encodeURIComponent(roomCode);
+      const encodedProfileId = encodeURIComponent(profileId);
+      try {
+        await request(`/sky_statuses?room_code=eq.${encodedRoom}&profile_id=eq.${encodedProfileId}`, {
+          method: "DELETE",
+          headers: { Prefer: "return=minimal" }
+        });
+      } catch (err) {
+        console.warn("Supabase deleteStatus failed:", err instanceof Error ? err.message : err);
       }
     }
   };

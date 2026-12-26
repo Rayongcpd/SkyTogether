@@ -150,15 +150,28 @@ export interface SceneModule {
   getWaterLights(sc: SceneContext): WaterLightSource[];
 }
 
+export interface MemberStatus {
+  profileId: string;
+  name: string;
+  emoji: string;
+  text: string;
+  updatedAt: number;
+  online?: boolean;
+}
+
 export interface RoomMember {
   id: string;
   name: string;
+  profileId?: string;
+  status?: { emoji: string; text: string; updatedAt: number } | null;
 }
 
 export interface RoomState {
   code: string | null;
   memberId: string | null;
+  profileId: string | null;
   members: RoomMember[];
+  statuses: MemberStatus[];
   transport: "none" | "connecting" | "online" | "reconnecting" | "local-tabs";
   destinationId: DestinationId;
   isSpecial?: boolean;

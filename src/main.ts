@@ -12,6 +12,7 @@ import type {
 } from "./types";
 import { DESTINATIONS, getDestination } from "./config/destinations";
 import { SOLID_PALETTES } from "./config/fireworks";
+import { generateProfileKey, sanitizeProfileKey } from "./config/statuses";
 import { clamp, pick, rand } from "./engine/noise";
 import { AudioEngine } from "./engine/audioEngine";
 import { MusicEngine } from "./engine/musicEngine";
@@ -26,16 +27,21 @@ import { RoomClient } from "./services/roomClient";
 import {
   bindLanternTintSelector,
   buildDockControls,
+  buildStatusPopoverControls,
   copyText,
   formatLocalTime,
   getHudElements,
   renderSavedLanterns,
+  renderStatusBoard,
   showToast,
   spawnWhisperBubble,
   syncDockActiveStates,
+  syncProfilePinUI,
   syncRoomUI,
   syncSettingsUI,
-  updateLocationHeader
+  syncStatusPopoverActive,
+  updateLocationHeader,
+  type LocalStatusValue
 } from "./ui/hud";
 
 // ============================================================================
@@ -267,12 +273,22 @@ if (typeof ResizeObserver !== "undefined") {
 // 3. WATCH TOGETHER ROOM CLIENT
 // ============================================================================
 const NICKNAME_KEY = "skytogether-nickname";
+const PROFILE_KEY_STORAGE = "skytogether-profile-key";
+const MY_STATUS_STORAGE = "skytogether-my-status";
+
 let hasShownInitialLanternToast = false;
 let prevRoomCode: string | null = null;
 let prevMemberCount = 0;
+let hasCustomName = false;
+let selectedStatusEmoji = "🏠";
+let myLocalStatus: LocalStatusValue | null = null;
+let initialProfileKey = "";
+let ingestedMeParam = false;
+
 try {
   const savedNick = localStorage.getItem(NICKNAME_KEY);
-  if (savedNick) {
+  if (savedNick && savedNick.trim()) {
+    hasCustomName = true;
     el.displayNameInput.value = savedNick;
     el.activeNameInput.value = savedNick;
   }
@@ -280,22 +296,168 @@ try {
   // Ignore
 }
 
-const roomClient = new RoomClient({
-  onStateChange: (state) => {
-    syncRoomUI(el, state);
-    if (state.code && state.code === prevRoomCode) {
-      if (state.members.length > prevMemberCount) {
-        sharkBuddy.reactToMemberChange("join");
-      } else if (state.members.length < prevMemberCount) {
-        sharkBuddy.reactToMemberChange("leave");
+try {
+  const rawStatus = localStorage.getItem(MY_STATUS_STORAGE);
+  if (rawStatus) {
+    const parsed = JSON.parse(rawStatus) as Partial<LocalStatusValue>;
+    if (typeof parsed.text === "string" && parsed.text.trim()) {
+      myLocalStatus = {
+        emoji: typeof parsed.emoji === "string" && parsed.emoji.trim() ? parsed.emoji : "✨",
+        text: parsed.text.trim().slice(0, 40),
+        updatedAt: typeof parsed.updatedAt === "number" ? parsed.updatedAt : Date.now()
+      };
+      selectedStatusEmoji = myLocalStatus.emoji;
+    }
+  }
+} catch {
+  // Ignore
+}
+
+// Ingest ?me=<PIN> personal cross-device link BEFORE creating RoomClient, then strip `me` from URL
+try {
+  const bootUrl = new URL(window.location.href);
+  const rawMe = bootUrl.searchParams.get("me");
+  if (rawMe) {
+    const cleanMe = sanitizeProfileKey(rawMe);
+    if (cleanMe.length >= 4) {
+      initialProfileKey = cleanMe;
+      ingestedMeParam = true;
+      try {
+        localStorage.setItem(PROFILE_KEY_STORAGE, cleanMe);
+      } catch {
+        // Ignore
       }
     }
-    prevRoomCode = state.code;
-    prevMemberCount = state.members.length;
-    if (!state.code) {
-      hasShownInitialLanternToast = false;
+    bootUrl.searchParams.delete("me");
+    window.history.replaceState({}, "", bootUrl.toString());
+  }
+} catch {
+  // Ignore URL parsing issues
+}
+
+if (!initialProfileKey) {
+  try {
+    const storedKey = localStorage.getItem(PROFILE_KEY_STORAGE);
+    const cleanStored = storedKey ? sanitizeProfileKey(storedKey) : "";
+    if (cleanStored.length >= 4) {
+      initialProfileKey = cleanStored;
     }
+  } catch {
+    // Ignore
+  }
+}
+
+if (!initialProfileKey) {
+  initialProfileKey = generateProfileKey();
+  try {
+    localStorage.setItem(PROFILE_KEY_STORAGE, initialProfileKey);
+  } catch {
+    // Ignore
+  }
+}
+
+function saveMyLocalStatus(next: LocalStatusValue | null): void {
+  myLocalStatus = next;
+  try {
+    if (next) {
+      localStorage.setItem(MY_STATUS_STORAGE, JSON.stringify(next));
+    } else {
+      localStorage.removeItem(MY_STATUS_STORAGE);
+    }
+  } catch {
+    // Ignore
+  }
+}
+
+function saveProfileKeyLocal(key: string): void {
+  try {
+    localStorage.setItem(PROFILE_KEY_STORAGE, key);
+  } catch {
+    // Ignore
+  }
+  syncProfilePinUI(el, key);
+}
+
+const roomUiHandlers = {
+  onOpenStatusPicker: () => {
+    el.roomModal.classList.remove("open");
+    openStatusPopover();
   },
+  onDeleteOfflineStatus: (profileId: string) => {
+    roomClient.deleteStatus(profileId);
+    showToast(el, "ลบสถานะแล้ว");
+  }
+};
+
+function refreshStatusViews(): void {
+  const room = roomClient.getState();
+  renderStatusBoard(el, {
+    myName: getMyName(),
+    myStatus: myLocalStatus,
+    room,
+    onOpenPicker: openStatusPopover
+  });
+  syncStatusPopoverActive(el, selectedStatusEmoji, myLocalStatus);
+  syncRoomUI(el, room, roomUiHandlers);
+}
+
+const roomClient = new RoomClient(
+  {
+    onStateChange: (state) => {
+      syncRoomUI(el, state, roomUiHandlers);
+      renderStatusBoard(el, {
+        myName: getMyName(),
+        myStatus: myLocalStatus,
+        room: state,
+        onOpenPicker: openStatusPopover
+      });
+      if (state.code && state.code === prevRoomCode) {
+        if (state.members.length > prevMemberCount) {
+          sharkBuddy.reactToMemberChange("join");
+        } else if (state.members.length < prevMemberCount) {
+          sharkBuddy.reactToMemberChange("leave");
+        }
+      }
+      prevRoomCode = state.code;
+      prevMemberCount = state.members.length;
+      if (!state.code) {
+        hasShownInitialLanternToast = false;
+      }
+    },
+    onStatusesUpdated: ({ statuses, updatedBy }) => {
+      const myProfileId = roomClient.getState().profileId;
+      if (myProfileId) {
+        const mine = statuses.find((s) => s.profileId === myProfileId);
+        if (mine) {
+          saveMyLocalStatus({ emoji: mine.emoji, text: mine.text, updatedAt: mine.updatedAt });
+          selectedStatusEmoji = mine.emoji;
+        }
+      }
+      refreshStatusViews();
+      if (updatedBy && updatedBy.profileId !== myProfileId) {
+        showToast(el, `${updatedBy.emoji} ${updatedBy.name}: ${updatedBy.text}`);
+      }
+    },
+    onProfileResolved: ({ profileId, resolvedName, switched }) => {
+      if (resolvedName && (!hasCustomName || switched)) {
+        el.displayNameInput.value = resolvedName;
+        el.activeNameInput.value = resolvedName;
+        hasCustomName = true;
+        try {
+          localStorage.setItem(NICKNAME_KEY, resolvedName);
+        } catch {
+          // Ignore
+        }
+      }
+      const existing = roomClient.getState().statuses.find((s) => s.profileId === profileId);
+      if (existing) {
+        saveMyLocalStatus({ emoji: existing.emoji, text: existing.text, updatedAt: existing.updatedAt });
+        selectedStatusEmoji = existing.emoji;
+      } else if (!switched && myLocalStatus?.text) {
+        roomClient.updateStatus(myLocalStatus.emoji, myLocalStatus.text);
+      }
+      refreshStatusViews();
+    },
   onFirework: (payload) => {
     fireworks.launch({
       x: payload.xNorm * width,
@@ -377,7 +539,9 @@ const roomClient = new RoomClient({
     spawnWhisperBubble(el, payload.text, payload.senderName, false);
   },
   onToast: (msg) => showToast(el, msg)
-});
+  },
+  { profileKey: initialProfileKey }
+);
 
 // ============================================================================
 // 4. DESTINATION SWITCHING & ACTIONS
@@ -442,6 +606,7 @@ function triggerGrandFinale(): void {
 }
 
 function closeAllPopovers(): void {
+  el.statusPopover.classList.remove("open");
   el.lanternPopover.classList.remove("open");
   el.settingsPopover.classList.remove("open");
   el.showStudioPopover.classList.remove("open");
@@ -453,6 +618,42 @@ function closeAllPopovers(): void {
   el.fireworkPickerBtn.classList.remove("open");
   el.reactionPopover.classList.remove("open");
   el.reactionPickerBtn.classList.remove("open");
+}
+
+function openStatusPopover(): void {
+  const willOpen = !el.statusPopover.classList.contains("open");
+  closeAllPopovers();
+  if (willOpen) {
+    syncProfilePinUI(el, roomClient.getProfileKey());
+    el.statusCustomInput.value = myLocalStatus?.text ?? "";
+    syncStatusPopoverActive(el, selectedStatusEmoji, myLocalStatus);
+    el.statusPopover.classList.add("open");
+    el.statusCustomInput.focus();
+  }
+}
+
+function applyMyStatus(emoji: string, text: string, closeAfter = true): void {
+  const cleanText = text.trim().slice(0, 40);
+  const cleanEmoji = emoji.trim().slice(0, 8) || "✨";
+  if (!cleanText) {
+    saveMyLocalStatus(null);
+    if (roomClient.getState().code) {
+      roomClient.updateStatus(cleanEmoji, "");
+    }
+    refreshStatusViews();
+    showToast(el, "ล้างสถานะของคุณแล้ว");
+    if (closeAfter) el.statusPopover.classList.remove("open");
+    return;
+  }
+  const next: LocalStatusValue = { emoji: cleanEmoji, text: cleanText, updatedAt: Date.now() };
+  selectedStatusEmoji = cleanEmoji;
+  saveMyLocalStatus(next);
+  if (roomClient.getState().code) {
+    roomClient.updateStatus(cleanEmoji, cleanText);
+  }
+  refreshStatusViews();
+  showToast(el, `อัปเดตสถานะ: ${cleanEmoji} ${cleanText}`);
+  if (closeAfter) el.statusPopover.classList.remove("open");
 }
 
 function clearCountdownTimers(): void {
@@ -931,11 +1132,88 @@ el.destPickerBtn.addEventListener("click", () => toggleDockTray(el.destPickerBtn
 el.fireworkPickerBtn.addEventListener("click", () => toggleDockTray(el.fireworkPickerBtn, el.fireworkPopover));
 el.reactionPickerBtn.addEventListener("click", () => toggleDockTray(el.reactionPickerBtn, el.reactionPopover));
 
+buildStatusPopoverControls(
+  el,
+  (emoji, text) => applyMyStatus(emoji, text, true),
+  (emoji) => {
+    selectedStatusEmoji = emoji;
+    syncStatusPopoverActive(el, selectedStatusEmoji, myLocalStatus);
+  }
+);
+syncProfilePinUI(el, roomClient.getProfileKey());
+refreshStatusViews();
+
+el.closeStatusBtn.addEventListener("click", () => el.statusPopover.classList.remove("open"));
+el.saveStatusBtn.addEventListener("click", () => applyMyStatus(selectedStatusEmoji, el.statusCustomInput.value, true));
+el.statusCustomInput.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") applyMyStatus(selectedStatusEmoji, el.statusCustomInput.value, true);
+});
+el.clearStatusBtn.addEventListener("click", () => {
+  el.statusCustomInput.value = "";
+  applyMyStatus(selectedStatusEmoji, "", false);
+});
+
+function copyPersonalCrossDeviceLink(): void {
+  const pin = roomClient.getProfileKey();
+  const url = new URL(window.location.href);
+  const code = roomClient.getState().code;
+  if (code) {
+    url.searchParams.set("room", code);
+  }
+  url.searchParams.set("me", pin);
+  copyText(url.toString());
+  showToast(el, "คัดลอกลิงก์ตัวตนข้ามเครื่องแล้ว (เก็บไว้ใช้ส่วนตัวนะ)");
+}
+
+el.copyPinBtn.addEventListener("click", () => {
+  const pin = roomClient.getProfileKey();
+  copyText(pin);
+  showToast(el, `คัดลอก PIN ${pin} แล้ว`);
+});
+el.copyPersonalLinkBtn.addEventListener("click", copyPersonalCrossDeviceLink);
+el.roomCopyPersonalLinkBtn.addEventListener("click", copyPersonalCrossDeviceLink);
+el.roomOpenStatusBtn.addEventListener("click", () => {
+  el.roomModal.classList.remove("open");
+  openStatusPopover();
+});
+
+function handleApplyProfilePin(): void {
+  const raw = el.profilePinInput.value;
+  const clean = sanitizeProfileKey(raw);
+  if (clean.length < 4) {
+    showToast(el, "กรุณากรอก PIN ตัวอักษรหรือตัวเลขอย่างน้อย 4 ตัว");
+    return;
+  }
+  saveProfileKeyLocal(clean);
+  if (roomClient.getState().code) {
+    roomClient.switchProfile(clean, hasCustomName);
+  } else {
+    roomClient.setProfileKey(clean);
+  }
+  el.profilePinInput.value = "";
+  showToast(el, `สลับไปใช้ PIN ${clean} แล้ว`);
+}
+
+el.applyPinBtn.addEventListener("click", handleApplyProfilePin);
+el.profilePinInput.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") handleApplyProfilePin();
+});
+
 syncDockActiveStates(el, currentDestId, selectedShape, selectedPalette);
 syncSettingsUI(el, settings);
 updateLocationHeader(el, currentDestId);
 audio.setAmbientKind(getDestination(currentDestId).water.ambientSound);
 audio.setAmbienceEnabled(settings.ambience);
+
+// Keep live relative timestamps on status board updated every 30s
+window.setInterval(() => {
+  renderStatusBoard(el, {
+    myName: getMyName(),
+    myStatus: myLocalStatus,
+    room: roomClient.getState(),
+    onOpenPicker: openStatusPopover
+  });
+}, 30_000);
 
 // Keep live destination clock updated every second + London hourly Big Ben chime
 window.setInterval(() => {
@@ -1294,7 +1572,8 @@ el.reactionBar.querySelectorAll<HTMLButtonElement>(".react-btn").forEach((btn) =
 // Room Modal
 el.watchTogetherBtn.addEventListener("click", () => {
   closeAllPopovers();
-  syncRoomUI(el, roomClient.getState());
+  syncProfilePinUI(el, roomClient.getProfileKey());
+  syncRoomUI(el, roomClient.getState(), roomUiHandlers);
   el.roomModal.classList.add("open");
 });
 
@@ -1319,7 +1598,9 @@ el.tabJoin.addEventListener("click", () => {
 });
 
 function persistNickname(raw: string): string {
-  const clean = raw.trim() || "เพื่อน";
+  const trimmed = raw.trim();
+  hasCustomName = Boolean(trimmed);
+  const clean = trimmed || "เพื่อน";
   el.displayNameInput.value = clean;
   el.activeNameInput.value = clean;
   try {
@@ -1332,12 +1613,12 @@ function persistNickname(raw: string): string {
 
 el.createRoomConfirmBtn.addEventListener("click", () => {
   const name = persistNickname(el.displayNameInput.value);
-  void roomClient.createRoom(name, currentDestId);
+  void roomClient.createRoom(name, currentDestId, hasCustomName);
 });
 
 function handleJoinRoom(): void {
   const name = persistNickname(el.displayNameInput.value);
-  void roomClient.joinRoom(el.joinCodeInput.value, name, currentDestId);
+  void roomClient.joinRoom(el.joinCodeInput.value, name, currentDestId, hasCustomName);
 }
 
 el.joinRoomConfirmBtn.addEventListener("click", handleJoinRoom);
@@ -1348,6 +1629,7 @@ el.joinCodeInput.addEventListener("keydown", (e) => {
 function handleSaveNickname(): void {
   const clean = persistNickname(el.activeNameInput.value);
   roomClient.updateName(clean);
+  refreshStatusViews();
   showToast(el, `บันทึกชื่อ "${clean}" แล้ว`);
 }
 
@@ -1429,6 +1711,9 @@ window.addEventListener("keydown", (e) => {
     case "k":
       toggleSharkBuddy();
       break;
+    case "u":
+      openStatusPopover();
+      break;
     case "a":
       toggleAutoShow();
       break;
@@ -1466,9 +1751,12 @@ rebuildAll(true);
 // Auto-join if ?room=XXXXXX is present in URL (works for both normal & special room codes)
 const params = new URLSearchParams(window.location.search);
 const roomParam = params.get("room")?.trim().toUpperCase();
+if (ingestedMeParam) {
+  showToast(el, `โหลดตัวตนข้ามเครื่อง (PIN ${initialProfileKey}) แล้ว ✨`);
+}
 if (roomParam && roomParam.length >= 4) {
   el.joinCodeInput.value = roomParam;
-  void roomClient.joinRoom(roomParam, getMyName(), currentDestId);
+  void roomClient.joinRoom(roomParam, getMyName(), currentDestId, hasCustomName);
 }
 
 // Welcoming opening golden willow firework

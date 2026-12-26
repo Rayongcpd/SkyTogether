@@ -2,10 +2,12 @@ import type {
   ChoreographyPreset,
   DestinationId,
   LanternTint,
+  MemberStatus,
   RoomMember,
   RoomState,
   SavedLantern
 } from "../types";
+import { generateProfileKey, sanitizeProfileKey } from "../config/statuses";
 
 export interface RoomClientCallbacks {
   onStateChange: (state: RoomState) => void;
@@ -32,6 +34,11 @@ export interface RoomClientCallbacks {
   onDestination: (payload: { destinationId: DestinationId; byName: string }) => void;
   onReaction: (payload: { emoji: string; senderName: string; xNorm: number }) => void;
   onWhisper: (payload: { text: string; senderName: string }) => void;
+  onStatusesUpdated?: (payload: {
+    statuses: MemberStatus[];
+    updatedBy?: { profileId: string; name: string; emoji: string; text: string } | null;
+  }) => void;
+  onProfileResolved?: (payload: { profileId: string; resolvedName?: string; switched: boolean }) => void;
   onToast: (message: string) => void;
 }
 
@@ -39,6 +46,7 @@ export interface RoomClientOptions {
   WebSocketImpl?: typeof WebSocket;
   wsUrl?: string;
   protocol?: string;
+  profileKey?: string;
   attemptTimeoutMs?: number;
   retryDelaysMs?: number[];
   reconnectDelaysMs?: number[];
@@ -138,6 +146,8 @@ export class RoomClient {
   private cb: RoomClientCallbacks;
   private options: RoomClientOptions;
   private readonly clientId: string;
+  private profileKey: string;
+  private hasCustomName = true;
   private ws: WebSocket | null = null;
   private connectPromise: Promise<boolean> | null = null;
   private connectGeneration = 0;
@@ -153,7 +163,9 @@ export class RoomClient {
   private state: RoomState = {
     code: null,
     memberId: null,
+    profileId: null,
     members: [],
+    statuses: [],
     transport: "none",
     destinationId: "rayong",
     isSpecial: false
@@ -168,6 +180,8 @@ export class RoomClient {
     this.cb = cb;
     this.options = options;
     this.clientId = makeClientId();
+    const initialKey = options.profileKey ? sanitizeProfileKey(options.profileKey) : "";
+    this.profileKey = initialKey.length >= 4 ? initialKey : generateProfileKey();
 
     this.handleVisibilityChange = () => {
       if (typeof document !== "undefined" && document.hidden) return;
@@ -187,6 +201,18 @@ export class RoomClient {
 
   getClientId(): string {
     return this.clientId;
+  }
+
+  getProfileKey(): string {
+    return this.profileKey;
+  }
+
+  setProfileKey(raw: string): string {
+    const clean = sanitizeProfileKey(raw);
+    if (clean.length >= 4) {
+      this.profileKey = clean;
+    }
+    return this.profileKey;
   }
 
   getState(): RoomState {
@@ -223,7 +249,11 @@ export class RoomClient {
   }
 
   private emitState(): void {
-    this.cb.onStateChange({ ...this.state, members: [...this.state.members] });
+    this.cb.onStateChange({
+      ...this.state,
+      members: [...this.state.members],
+      statuses: [...this.state.statuses]
+    });
   }
 
   private setLanterns(next: SavedLantern[], initial = false): void {
@@ -479,7 +509,9 @@ export class RoomClient {
           code: this.desiredRoom.code,
           name: this.displayName,
           destinationId: this.lastDest,
-          clientId: this.clientId
+          clientId: this.clientId,
+          profileKey: this.profileKey,
+          hasCustomName: this.hasCustomName
         })
       );
     } catch {
@@ -493,7 +525,9 @@ export class RoomClient {
     this.state = {
       code: null,
       memberId: null,
+      profileId: null,
       members: [],
+      statuses: [],
       transport: "none",
       destinationId: this.lastDest,
       isSpecial: false
@@ -526,10 +560,19 @@ export class RoomClient {
         this.reconnectAttempt = 0;
         this.clearReconnectTimer();
 
+        const profileId = typeof msg.profileId === "string" ? msg.profileId : null;
+        const statuses = (Array.isArray(msg.statuses) ? msg.statuses : []) as MemberStatus[];
+        const resolvedName = typeof msg.resolvedName === "string" ? msg.resolvedName : undefined;
+        if (resolvedName && resolvedName !== this.displayName) {
+          this.displayName = resolvedName;
+        }
+
         this.state = {
           code,
           memberId: String(msg.memberId ?? ""),
+          profileId,
           members: (Array.isArray(msg.members) ? msg.members : []) as RoomMember[],
+          statuses,
           transport: "online",
           destinationId: (msg.destinationId as DestinationId) ?? this.lastDest,
           isSpecial,
@@ -541,6 +584,11 @@ export class RoomClient {
           destinationId: this.state.destinationId
         };
         this.emitState();
+
+        if (profileId) {
+          this.cb.onProfileResolved?.({ profileId, resolvedName, switched: false });
+        }
+        this.cb.onStatusesUpdated?.({ statuses: [...statuses], updatedBy: null });
 
         if (isSpecial) {
           const hasCloudStore = Boolean(msg.hasCloudStore);
@@ -582,12 +630,50 @@ export class RoomClient {
       case "room_state": {
         if (msg.code !== this.state.code) return;
         this.state.members = (Array.isArray(msg.members) ? msg.members : []) as RoomMember[];
+        if (Array.isArray(msg.statuses)) {
+          this.state.statuses = msg.statuses as MemberStatus[];
+        }
         this.emitState();
         if (typeof msg.joinedName === "string") {
           this.cb.onToast(`${msg.joinedName} เข้ามาร่วมชมพลุด้วยกันแล้ว`);
         } else if (typeof msg.leftName === "string") {
           this.cb.onToast(`${msg.leftName} ออกจากห้องแล้ว`);
         }
+        break;
+      }
+      case "statuses_updated": {
+        const statuses = (Array.isArray(msg.statuses) ? msg.statuses : []) as MemberStatus[];
+        this.state.statuses = statuses;
+        if (Array.isArray(msg.members)) {
+          this.state.members = msg.members as RoomMember[];
+        }
+        this.emitState();
+        const rawUpdated = msg.updatedBy;
+        const updatedBy =
+          rawUpdated && typeof rawUpdated === "object"
+            ? (rawUpdated as { profileId: string; name: string; emoji: string; text: string })
+            : null;
+        this.cb.onStatusesUpdated?.({ statuses: [...statuses], updatedBy });
+        break;
+      }
+      case "profile_switched": {
+        const profileId = typeof msg.profileId === "string" ? msg.profileId : null;
+        const resolvedName = typeof msg.resolvedName === "string" ? msg.resolvedName : undefined;
+        const statuses = (Array.isArray(msg.statuses) ? msg.statuses : []) as MemberStatus[];
+        if (resolvedName) {
+          this.displayName = resolvedName;
+          if (this.desiredRoom) this.desiredRoom.name = resolvedName;
+        }
+        this.state.profileId = profileId;
+        this.state.statuses = statuses;
+        if (Array.isArray(msg.members)) {
+          this.state.members = msg.members as RoomMember[];
+        }
+        this.emitState();
+        if (profileId) {
+          this.cb.onProfileResolved?.({ profileId, resolvedName, switched: true });
+        }
+        this.cb.onStatusesUpdated?.({ statuses: [...statuses], updatedBy: null });
         break;
       }
       case "room_left": {
@@ -736,7 +822,9 @@ export class RoomClient {
     this.state = {
       code,
       memberId,
-      members: [{ id: memberId, name }],
+      profileId: memberId,
+      members: [{ id: memberId, name, profileId: memberId }],
+      statuses: [],
       transport: "local-tabs",
       destinationId,
       isSpecial: false
@@ -835,6 +923,26 @@ export class RoomClient {
           text,
           senderName: String(msg.senderName ?? "เพื่อน")
         });
+      } else if (msg.type === "update_status") {
+        const senderId = String(msg.senderId ?? "");
+        if (!senderId) return;
+        const text = String(msg.text ?? "").trim().slice(0, 40);
+        const emoji = String(msg.emoji ?? "✨").trim().slice(0, 8) || "✨";
+        const senderName = String(msg.senderName ?? "เพื่อน");
+        if (!text) {
+          this.state.statuses = this.state.statuses.filter((s) => s.profileId !== senderId);
+          this.emitState();
+          this.cb.onStatusesUpdated?.({ statuses: [...this.state.statuses], updatedBy: null });
+        } else {
+          const next = this.state.statuses.filter((s) => s.profileId !== senderId);
+          next.unshift({ profileId: senderId, name: senderName, emoji, text, updatedAt: Date.now(), online: true });
+          this.state.statuses = next;
+          this.emitState();
+          this.cb.onStatusesUpdated?.({
+            statuses: [...this.state.statuses],
+            updatedBy: { profileId: senderId, name: senderName, emoji, text }
+          });
+        }
       }
     };
 
@@ -861,8 +969,9 @@ export class RoomClient {
     }
   }
 
-  async createRoom(name: string, destinationId: DestinationId): Promise<void> {
+  async createRoom(name: string, destinationId: DestinationId, hasCustomName = true): Promise<void> {
     this.displayName = name.trim() || "เพื่อน";
+    this.hasCustomName = hasCustomName;
     this.lastDest = destinationId;
 
     if (this.isFileProtocol()) {
@@ -890,7 +999,9 @@ export class RoomClient {
           type: "create_room",
           name: this.displayName,
           destinationId,
-          clientId: this.clientId
+          clientId: this.clientId,
+          profileKey: this.profileKey,
+          hasCustomName: this.hasCustomName
         })
       );
       return;
@@ -905,13 +1016,14 @@ export class RoomClient {
     this.cb.onToast("ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ห้องได้ กรุณาลองใหม่อีกครั้ง");
   }
 
-  async joinRoom(code: string, name: string, destinationId: DestinationId): Promise<void> {
+  async joinRoom(code: string, name: string, destinationId: DestinationId, hasCustomName = true): Promise<void> {
     const cleanCode = sanitizeCode(code);
     if (cleanCode.length < 4) {
       this.cb.onToast("กรุณากรอกรหัสห้องให้ถูกต้อง");
       return;
     }
     this.displayName = name.trim() || "เพื่อน";
+    this.hasCustomName = hasCustomName;
     this.lastDest = destinationId;
 
     if (this.isFileProtocol()) {
@@ -941,7 +1053,9 @@ export class RoomClient {
           code: cleanCode,
           name: this.displayName,
           destinationId,
-          clientId: this.clientId
+          clientId: this.clientId,
+          profileKey: this.profileKey,
+          hasCustomName: this.hasCustomName
         })
       );
       return;
@@ -975,6 +1089,7 @@ export class RoomClient {
   updateName(name: string): void {
     const clean = name.trim() || "เพื่อน";
     this.displayName = clean;
+    this.hasCustomName = true;
     if (this.desiredRoom) this.desiredRoom.name = clean;
     if (this.state.transport === "online" && this.isWsOpen(this.ws)) {
       this.ws.send(JSON.stringify({ type: "update_name", name: clean }));
@@ -984,6 +1099,55 @@ export class RoomClient {
       );
       this.emitState();
     }
+  }
+
+  switchProfile(rawKey: string, hasCustomName = true): boolean {
+    const cleanKey = sanitizeProfileKey(rawKey);
+    if (cleanKey.length < 4) return false;
+    this.profileKey = cleanKey;
+    this.hasCustomName = hasCustomName;
+    if (this.state.code && this.state.transport === "online" && this.isWsOpen(this.ws)) {
+      this.ws.send(
+        JSON.stringify({
+          type: "switch_profile",
+          profileKey: cleanKey,
+          hasCustomName
+        })
+      );
+    }
+    return true;
+  }
+
+  updateStatus(emoji: string, text: string): void {
+    const cleanEmoji = emoji.trim().slice(0, 8) || "✨";
+    const cleanText = text.trim().slice(0, 40);
+    if (!this.state.code) return;
+    if (this.state.transport === "local-tabs" && this.state.profileId) {
+      if (!cleanText) {
+        this.state.statuses = this.state.statuses.filter((s) => s.profileId !== this.state.profileId);
+      } else {
+        const next = this.state.statuses.filter((s) => s.profileId !== this.state.profileId);
+        next.unshift({
+          profileId: this.state.profileId,
+          name: this.displayName,
+          emoji: cleanEmoji,
+          text: cleanText,
+          updatedAt: Date.now(),
+          online: true
+        });
+        this.state.statuses = next;
+      }
+      this.emitState();
+      this.cb.onStatusesUpdated?.({ statuses: [...this.state.statuses], updatedBy: null });
+    }
+    this.emit({ type: "update_status", emoji: cleanEmoji, text: cleanText });
+  }
+
+  deleteStatus(profileId: string): void {
+    if (!this.state.code || !profileId) return;
+    this.state.statuses = this.state.statuses.filter((s) => s.profileId !== profileId);
+    this.emitState();
+    this.emit({ type: "delete_status", profileId });
   }
 
   private emit(payload: Record<string, unknown>): void {

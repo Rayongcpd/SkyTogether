@@ -119,4 +119,90 @@ describe("Supabase persistence store", () => {
       expect((init?.headers as Record<string, string>)["Content-Type"]).toBeUndefined();
     }
   });
+
+  it("loads sky_statuses cleanly, ignores missing table errors, and supports upsert/delete status", async () => {
+    const calls: Array<{ url: string; init: RequestInit }> = [];
+    const fetchMock = vi.fn(async (url: string, init: RequestInit = {}) => {
+      calls.push({ url, init });
+      if (url.includes("/sky_rooms?")) {
+        return new Response(JSON.stringify([{ destination_id: "rayong" }]), { status: 200 });
+      }
+      if (url.includes("/sky_lanterns?")) {
+        return new Response(JSON.stringify([]), { status: 200 });
+      }
+      if (url.includes("/sky_statuses?") && (!init.method || init.method === "GET")) {
+        return new Response(
+          JSON.stringify([
+            {
+              profile_id: "abc123",
+              display_name: "มิน",
+              emoji: "🏠",
+              status_text: "ถึงบ้านแล้ว",
+              updated_at: "2026-12-26T04:00:00.000Z"
+            }
+          ]),
+          { status: 200 }
+        );
+      }
+      return new Response(null, { status: 204 });
+    });
+
+    const store = createSupabaseStore({
+      url: "https://demo.supabase.co",
+      key: "sb_secret_demo",
+      fetchImpl: fetchMock
+    });
+
+    const loaded = await store.loadRoom("VIP999", 30);
+    expect(loaded.statuses).toEqual([
+      {
+        profileId: "abc123",
+        name: "มิน",
+        emoji: "🏠",
+        text: "ถึงบ้านแล้ว",
+        updatedAt: Date.parse("2026-12-26T04:00:00.000Z")
+      }
+    ]);
+
+    await store.upsertStatus("VIP999", {
+      profileId: "abc123",
+      name: "มิน",
+      emoji: "🌊",
+      text: "ออกไปดูทะเล",
+      updatedAt: 1798257600000
+    });
+    const upsertCall = calls.find((c) => c.init.method === "POST" && c.url.includes("/sky_statuses"));
+    expect(upsertCall?.url).toBe(
+      "https://demo.supabase.co/rest/v1/sky_statuses?on_conflict=room_code,profile_id"
+    );
+    expect((upsertCall?.init.headers as Record<string, string>).Prefer).toBe(
+      "resolution=merge-duplicates,return=minimal"
+    );
+
+    await store.deleteStatus("VIP999", "abc123");
+    const delCall = calls.find((c) => c.init.method === "DELETE" && c.url.includes("/sky_statuses"));
+    expect(delCall?.url).toBe(
+      "https://demo.supabase.co/rest/v1/sky_statuses?room_code=eq.VIP999&profile_id=eq.abc123"
+    );
+    expect((delCall?.init.headers as Record<string, string>)["Content-Type"]).toBeUndefined();
+
+    // Missing table (404) on sky_statuses must not break loadRoom
+    const missingTableFetch = vi.fn(async (url: string) => {
+      if (url.includes("/sky_rooms?")) {
+        return new Response(JSON.stringify([{ destination_id: "fuji" }]), { status: 200 });
+      }
+      if (url.includes("/sky_lanterns?")) {
+        return new Response(JSON.stringify([]), { status: 200 });
+      }
+      return new Response("Not found", { status: 404 });
+    });
+    const fallbackStore = createSupabaseStore({
+      url: "https://demo.supabase.co",
+      key: "sb_secret_demo",
+      fetchImpl: missingTableFetch
+    });
+    const fallbackLoaded = await fallbackStore.loadRoom("VIP999", 30);
+    expect(fallbackLoaded.destinationId).toBe("fuji");
+    expect(fallbackLoaded.statuses).toEqual([]);
+  });
 });
