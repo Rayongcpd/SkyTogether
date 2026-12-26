@@ -411,23 +411,23 @@ function createStatusTimeElement(updatedAt: number): HTMLTimeElement | null {
   timeEl.dateTime = new Date(updatedAt).toISOString();
   timeEl.title = formatted.full;
 
-  const clockEl = document.createElement("span");
-  clockEl.className = "member-status-clock";
-  clockEl.textContent = formatted.primary;
-  timeEl.appendChild(clockEl);
-
   if (formatted.relative) {
+    const relEl = document.createElement("span");
+    relEl.className = "member-status-rel";
+    relEl.textContent = formatted.relative;
+    timeEl.appendChild(relEl);
+
     const sepEl = document.createElement("span");
     sepEl.className = "member-status-time-sep";
     sepEl.setAttribute("aria-hidden", "true");
     sepEl.textContent = "·";
     timeEl.appendChild(sepEl);
-
-    const relEl = document.createElement("span");
-    relEl.className = "member-status-rel";
-    relEl.textContent = formatted.relative;
-    timeEl.appendChild(relEl);
   }
+
+  const clockEl = document.createElement("span");
+  clockEl.className = "member-status-clock";
+  clockEl.textContent = formatted.primary;
+  timeEl.appendChild(clockEl);
 
   return timeEl;
 }
