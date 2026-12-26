@@ -390,12 +390,6 @@
             <input type="text" id="displayNameInput" class="glass-input" maxlength="16" placeholder="เช่น มิน, บอล, ฟ้า..." />
           </div>
 
-          <div class="field-group">
-            <label class="field-label" for="setupPinInput">PIN 4 ตัวของคุณ (ยึดเป็นตัวตนหลัก)</label>
-            <input type="text" id="setupPinInput" class="glass-input pin-4-input" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="เช่น 1234 หรือ PH01" />
-            <p class="pin-helper-text">เคยเข้าแล้วให้กรอก PIN 4 ตัวเดิม ระบบจะยึดตัวตนจาก PIN เป็นหลัก</p>
-          </div>
-
           <div class="modal-tabs">
             <button type="button" class="tab-btn active" id="tabCreate">สร้างห้องใหม่</button>
             <button type="button" class="tab-btn" id="tabJoin">เข้าห้องเพื่อน</button>
@@ -455,20 +449,12 @@
               </div>
             </div>
 
-            <div class="pin-inline-box">
+            <div class="pin-inline-box" id="pinInlineBox" style="display:none;">
               <div class="pin-inline-bar">
                 <button type="button" class="pin-code-pill pin-copy-pill" id="roomProfilePin" title="คลิกเพื่อคัดลอก PIN">PIN: ----</button>
                 <div class="pin-inline-actions">
-                  <button type="button" class="btn-ghost pin-mini-btn" id="togglePinEditBtn">เปลี่ยน PIN</button>
-                  <button type="button" class="btn-ghost pin-mini-btn" id="roomCopyPersonalLinkBtn">ลิงก์ข้ามเครื่อง</button>
+                  <button type="button" class="btn-ghost pin-mini-btn" id="switchPinOverlayBtn">สลับโปรไฟล์</button>
                 </div>
-              </div>
-              <div class="pin-edit-row" id="pinEditRow" style="display:none;">
-                <div class="name-row">
-                  <input type="text" id="profilePinInput" class="glass-input pin-4-input" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="กรอก PIN 4 ตัวเดิมหรือตั้งใหม่ (เช่น 1234)" />
-                  <button type="button" class="btn-gold" id="applyPinBtn" style="white-space:nowrap;">ใช้รหัส</button>
-                </div>
-                <p class="pin-helper-text">ใช้ PIN 4 ตัวเดิมเมื่อเปิดแอปอื่นหรือเปลี่ยนเครื่อง • เปลี่ยนชื่อได้โดยยังเป็นตัวตนเดิม</p>
               </div>
             </div>
 
@@ -481,29 +467,61 @@
       </div>
     </div>
 
-    <!-- Identity Confirmation Modal (Name + 4-char PIN) -->
-    <div class="modal-backdrop" id="identityModal">
-      <div class="modal-card identity-modal-card" role="dialog" aria-modal="true" aria-labelledby="identityModalTitle">
-        <div class="modal-header">
-          <div class="modal-title-wrap">
-            <h2 class="modal-title" id="identityModalTitle">ตั้งชื่อและกำหนด PIN 4 ตัว</h2>
-          </div>
-          <span class="identity-room-pill" id="identityRoomPill" style="display:none;"></span>
+    <!-- Special Room iOS-Style 4-Digit Passcode Overlay -->
+    <div class="pin-gate-overlay" id="pinGateOverlay" role="dialog" aria-modal="true" aria-labelledby="pinGateTitle">
+      <div class="pin-gate-shell" id="pinLoginView">
+        <span class="pin-gate-badge" id="pinGateRoomBadge">★ ROOM</span>
+        <h2 class="pin-gate-title" id="pinGateTitle">ป้อนรหัส</h2>
+        <div class="pin-dots" id="pinDots" aria-label="สถานะรหัส PIN 4 หลัก">
+          <span class="pin-dot"></span>
+          <span class="pin-dot"></span>
+          <span class="pin-dot"></span>
+          <span class="pin-dot"></span>
         </div>
-        <p class="modal-sub" id="identityModalSub">กรุณาตั้งชื่อเล่นและกำหนด PIN 4 ตัวเพื่อยืนยันตัวตน หลังจากนี้ระบบจะยึด PIN เป็นหลัก หากเปิดผ่านแอปอื่นหรือเปลี่ยนเครื่องให้กรอก PIN เดิมเพื่อไม่ให้ชื่อซ้ำ</p>
+        <p class="pin-login-status" id="pinLoginStatus" role="status" aria-live="polite"></p>
+        <div class="pin-keypad" id="pinKeypad">
+          <button type="button" class="pin-key" data-digit="1"><span class="pin-key-num">1</span><span class="pin-key-sub"></span></button>
+          <button type="button" class="pin-key" data-digit="2"><span class="pin-key-num">2</span><span class="pin-key-sub">ABC</span></button>
+          <button type="button" class="pin-key" data-digit="3"><span class="pin-key-num">3</span><span class="pin-key-sub">DEF</span></button>
+          <button type="button" class="pin-key" data-digit="4"><span class="pin-key-num">4</span><span class="pin-key-sub">GHI</span></button>
+          <button type="button" class="pin-key" data-digit="5"><span class="pin-key-num">5</span><span class="pin-key-sub">JKL</span></button>
+          <button type="button" class="pin-key" data-digit="6"><span class="pin-key-num">6</span><span class="pin-key-sub">MNO</span></button>
+          <button type="button" class="pin-key" data-digit="7"><span class="pin-key-num">7</span><span class="pin-key-sub">PQRS</span></button>
+          <button type="button" class="pin-key" data-digit="8"><span class="pin-key-num">8</span><span class="pin-key-sub">TUV</span></button>
+          <button type="button" class="pin-key" data-digit="9"><span class="pin-key-num">9</span><span class="pin-key-sub">WXYZ</span></button>
+          <span class="pin-key-spacer" aria-hidden="true"></span>
+          <button type="button" class="pin-key" data-digit="0"><span class="pin-key-num">0</span><span class="pin-key-sub"></span></button>
+          <span class="pin-key-spacer" aria-hidden="true"></span>
+        </div>
+        <div class="pin-gate-footer">
+          <button type="button" class="pin-footer-btn" id="pinGoRegisterBtn">สร้างโปรไฟล์ใหม่</button>
+          <button type="button" class="pin-footer-btn" id="pinCancelOrDeleteBtn">ยกเลิก</button>
+        </div>
+      </div>
+
+      <div class="pin-register-card" id="pinRegisterView" style="display:none;">
+        <div class="pin-register-head">
+          <span class="pin-gate-badge" id="pinRegRoomBadge">★ ROOM</span>
+          <h2 class="modal-title" style="margin-top:8px;">สร้างโปรไฟล์ใหม่</h2>
+          <p class="modal-sub" style="margin-top:4px;">ตั้งชื่อเล่นและกำหนดรหัส PIN ตัวเลข 4 หลักสำหรับใช้เข้าห้องครั้งต่อไป</p>
+        </div>
         <div class="field-group">
-          <label class="field-label" for="identityNameInput">ชื่อเล่นของคุณ</label>
-          <input type="text" id="identityNameInput" class="glass-input" maxlength="16" autocomplete="nickname" placeholder="เช่น M.Pharan, P.Pharan..." />
+          <label class="field-label" for="pinRegNameInput">ชื่อเล่นของคุณ</label>
+          <input type="text" id="pinRegNameInput" class="glass-input" maxlength="16" autocomplete="nickname" placeholder="เช่น M.Pharan, P.Pharan..." />
         </div>
         <div class="field-group">
-          <label class="field-label" for="identityPinInput">PIN 4 ตัว (ตัวเลข 0-9 หรือ A-Z)</label>
-          <input type="text" id="identityPinInput" class="glass-input pin-4-input" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="เช่น 1234 หรือ PH01" />
-          <p class="pin-helper-text">จำ PIN 4 ตัวนี้ไว้ • ใช้ PIN เดิมได้ทุกเบราว์เซอร์และทุกเครื่อง</p>
+          <label class="field-label" for="pinRegPinInput">กำหนดรหัส PIN 4 หลัก</label>
+          <input type="password" id="pinRegPinInput" class="glass-input pin-4-input" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="new-password" placeholder="ตัวเลข 4 หลัก" />
         </div>
-        <p class="identity-error-msg" id="identityErrorMsg" role="alert" style="display:none;"></p>
-        <div class="identity-actions">
-          <button type="button" class="btn-gold" id="identityConfirmBtn">ยืนยันตัวตน</button>
-          <button type="button" class="btn-ghost" id="identityLaterBtn">ดูพลุคนเดียวก่อน</button>
+        <div class="field-group">
+          <label class="field-label" for="pinRegConfirmInput">ยืนยันรหัส PIN 4 หลัก</label>
+          <input type="password" id="pinRegConfirmInput" class="glass-input pin-4-input" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="new-password" placeholder="กรอกรหัส PIN อีกครั้ง" />
+        </div>
+        <p class="pin-reg-error" id="pinRegError" role="alert" style="display:none;"></p>
+        <button type="button" class="btn-gold" id="pinRegSubmitBtn">ยืนยันและเข้าห้อง</button>
+        <div class="pin-register-footer">
+          <button type="button" class="pin-footer-btn" id="pinBackToLoginBtn">มีรหัสแล้ว? ป้อนรหัส</button>
+          <button type="button" class="pin-footer-btn" id="pinRegCancelBtn">ยกเลิก</button>
         </div>
       </div>
     </div>

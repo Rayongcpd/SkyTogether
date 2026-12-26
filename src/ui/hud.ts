@@ -34,12 +34,27 @@ export interface HudElements {
   statusCustomInput: HTMLInputElement;
   saveStatusBtn: HTMLButtonElement;
   clearStatusBtn: HTMLButtonElement;
-  profilePinInput: HTMLInputElement;
-  applyPinBtn: HTMLButtonElement;
+  pinInlineBox: HTMLElement;
   roomProfilePin: HTMLButtonElement;
-  togglePinEditBtn: HTMLButtonElement;
-  pinEditRow: HTMLElement;
-  roomCopyPersonalLinkBtn: HTMLButtonElement;
+  switchPinOverlayBtn: HTMLButtonElement;
+  pinGateOverlay: HTMLElement;
+  pinLoginView: HTMLElement;
+  pinRegisterView: HTMLElement;
+  pinGateRoomBadge: HTMLElement;
+  pinRegRoomBadge: HTMLElement;
+  pinGateTitle: HTMLElement;
+  pinDots: HTMLElement;
+  pinLoginStatus: HTMLElement;
+  pinKeypad: HTMLElement;
+  pinGoRegisterBtn: HTMLButtonElement;
+  pinCancelOrDeleteBtn: HTMLButtonElement;
+  pinRegNameInput: HTMLInputElement;
+  pinRegPinInput: HTMLInputElement;
+  pinRegConfirmInput: HTMLInputElement;
+  pinRegError: HTMLElement;
+  pinRegSubmitBtn: HTMLButtonElement;
+  pinBackToLoginBtn: HTMLButtonElement;
+  pinRegCancelBtn: HTMLButtonElement;
   tapHint: HTMLElement;
   launcherActivity: HTMLElement;
   toastStack: HTMLElement;
@@ -137,18 +152,8 @@ export interface HudElements {
   panelRoomManage: HTMLElement;
   roomActiveHint: HTMLElement;
   displayNameInput: HTMLInputElement;
-  setupPinInput: HTMLInputElement;
   activeNameInput: HTMLInputElement;
   saveNameBtn: HTMLButtonElement;
-  identityModal: HTMLElement;
-  identityModalTitle: HTMLElement;
-  identityRoomPill: HTMLElement;
-  identityModalSub: HTMLElement;
-  identityNameInput: HTMLInputElement;
-  identityPinInput: HTMLInputElement;
-  identityErrorMsg: HTMLElement;
-  identityConfirmBtn: HTMLButtonElement;
-  identityLaterBtn: HTMLButtonElement;
   tabCreate: HTMLButtonElement;
   tabJoin: HTMLButtonElement;
   panelCreate: HTMLElement;
@@ -186,12 +191,27 @@ export function getHudElements(): HudElements {
     statusCustomInput: byId("statusCustomInput"),
     saveStatusBtn: byId("saveStatusBtn"),
     clearStatusBtn: byId("clearStatusBtn"),
-    profilePinInput: byId("profilePinInput"),
-    applyPinBtn: byId("applyPinBtn"),
+    pinInlineBox: byId("pinInlineBox"),
     roomProfilePin: byId("roomProfilePin"),
-    togglePinEditBtn: byId("togglePinEditBtn"),
-    pinEditRow: byId("pinEditRow"),
-    roomCopyPersonalLinkBtn: byId("roomCopyPersonalLinkBtn"),
+    switchPinOverlayBtn: byId("switchPinOverlayBtn"),
+    pinGateOverlay: byId("pinGateOverlay"),
+    pinLoginView: byId("pinLoginView"),
+    pinRegisterView: byId("pinRegisterView"),
+    pinGateRoomBadge: byId("pinGateRoomBadge"),
+    pinRegRoomBadge: byId("pinRegRoomBadge"),
+    pinGateTitle: byId("pinGateTitle"),
+    pinDots: byId("pinDots"),
+    pinLoginStatus: byId("pinLoginStatus"),
+    pinKeypad: byId("pinKeypad"),
+    pinGoRegisterBtn: byId("pinGoRegisterBtn"),
+    pinCancelOrDeleteBtn: byId("pinCancelOrDeleteBtn"),
+    pinRegNameInput: byId("pinRegNameInput"),
+    pinRegPinInput: byId("pinRegPinInput"),
+    pinRegConfirmInput: byId("pinRegConfirmInput"),
+    pinRegError: byId("pinRegError"),
+    pinRegSubmitBtn: byId("pinRegSubmitBtn"),
+    pinBackToLoginBtn: byId("pinBackToLoginBtn"),
+    pinRegCancelBtn: byId("pinRegCancelBtn"),
     tapHint: byId("tapHint"),
     launcherActivity: byId("launcherActivity"),
     toastStack: byId("toastStack"),
@@ -289,18 +309,8 @@ export function getHudElements(): HudElements {
     panelRoomManage: byId("panelRoomManage"),
     roomActiveHint: byId("roomActiveHint"),
     displayNameInput: byId("displayNameInput"),
-    setupPinInput: byId("setupPinInput"),
     activeNameInput: byId("activeNameInput"),
     saveNameBtn: byId("saveNameBtn"),
-    identityModal: byId("identityModal"),
-    identityModalTitle: byId("identityModalTitle"),
-    identityRoomPill: byId("identityRoomPill"),
-    identityModalSub: byId("identityModalSub"),
-    identityNameInput: byId("identityNameInput"),
-    identityPinInput: byId("identityPinInput"),
-    identityErrorMsg: byId("identityErrorMsg"),
-    identityConfirmBtn: byId("identityConfirmBtn"),
-    identityLaterBtn: byId("identityLaterBtn"),
     tabCreate: byId("tabCreate"),
     tabJoin: byId("tabJoin"),
     panelCreate: byId("panelCreate"),
@@ -550,6 +560,7 @@ export function syncRoomUI(el: HudElements, room: RoomState): void {
     }
     el.roomSetupView.style.display = "none";
     el.roomActiveView.style.display = "flex";
+    el.pinInlineBox.style.display = room.isSpecial ? "flex" : "none";
     el.activeRoomCode.textContent = room.code;
     el.roomActiveHint.textContent = room.isSpecial
       ? "ห้องพิเศษถาวร ✨ โคมข้อความและสถานะจะรอให้เพื่อนเข้ามาเห็นเสมอ"

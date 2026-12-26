@@ -1097,4 +1097,164 @@ describe("Watch Together room manager", () => {
     ).toBe(false);
     expect(deletedPresence).toContain(tempProfileId);
   });
+
+  it("supports check_room, special-room numeric pinMode login/register, and reconciles deleted offline rows from store", async () => {
+    let remotePresence = [
+      { profileId: "stale-offline-id", name: "OldGhost", lastSeenAt: 1798000000000 }
+    ];
+    let remoteStatuses: Array<{ profileId: string; name: string; emoji: string; text: string; updatedAt: number }> = [
+      { profileId: "stale-offline-id", name: "OldGhost", emoji: "🏠", text: "เก่า", updatedAt: 1798000000000 }
+    ];
+
+    const mockStore = {
+      async loadRoom() {
+        return {
+          destinationId: "rayong",
+          lanterns: [],
+          statuses: [...remoteStatuses],
+          presence: [...remotePresence]
+        };
+      },
+      async saveDestination() {},
+      async insertLantern() {},
+      async upsertLanterns() {},
+      async deleteLantern() {},
+      async clearLanterns() {},
+      async upsertStatus(_code: string, s: { profileId: string; name: string; emoji: string; text: string; updatedAt: number }) {
+        remoteStatuses = remoteStatuses.filter((x) => x.profileId !== s.profileId);
+        remoteStatuses.push({ ...s });
+      },
+      async deleteStatus(_code: string, id: string) {
+        remoteStatuses = remoteStatuses.filter((x) => x.profileId !== id);
+      },
+      async upsertPresence(_code: string, p: { profileId: string; name: string; lastSeenAt: number }) {
+        remotePresence = remotePresence.filter((x) => x.profileId !== p.profileId);
+        remotePresence.push({ ...p });
+      },
+      async deletePresence(_code: string, id: string) {
+        remotePresence = remotePresence.filter((x) => x.profileId !== id);
+      }
+    };
+
+    const manager = createRoomManager({
+      specialRoomCode: "PHARAN",
+      store: mockStore,
+      cleanupGraceMs: 0,
+      syncFromStoreIntervalMs: 15
+    });
+
+    const checker = makeFakeSocket();
+    manager.handleMessage(checker, JSON.stringify({ type: "check_room", code: "pharan" }));
+    await new Promise((r) => setTimeout(r, 25));
+    expect(checker.sent.at(-1)).toMatchObject({
+      type: "room_checked",
+      code: "PHARAN",
+      isSpecial: true,
+      exists: true,
+      hasProfiles: true
+    });
+
+    manager.handleMessage(checker, JSON.stringify({ type: "check_room", code: "NORMAL" }));
+    expect(checker.sent.at(-1)).toMatchObject({
+      type: "room_checked",
+      code: "NORMAL",
+      isSpecial: false,
+      exists: false,
+      hasProfiles: false
+    });
+
+    // Reject login for unknown PIN without creating ghost presence
+    const s1 = makeFakeSocket();
+    manager.handleMessage(s1, JSON.stringify({
+      type: "join_room",
+      code: "PHARAN",
+      name: "เพื่อน",
+      clientId: "c1",
+      profileKey: "9999",
+      pinMode: "login"
+    }));
+    await new Promise((r) => setTimeout(r, 15));
+    expect(s1.sent.at(-1)).toMatchObject({ type: "pin_error", code: "PIN_NOT_FOUND" });
+    expect(manager.getRoom("PHARAN")?.presence).toHaveLength(1);
+
+    // Reject non-numeric PIN and empty name on register
+    manager.handleMessage(s1, JSON.stringify({
+      type: "join_room",
+      code: "PHARAN",
+      name: "P.Pharan",
+      profileKey: "AB12",
+      pinMode: "register"
+    }));
+    await new Promise((r) => setTimeout(r, 5));
+    expect(s1.sent.at(-1)).toMatchObject({ type: "pin_error", code: "INVALID_PIN" });
+
+    manager.handleMessage(s1, JSON.stringify({
+      type: "join_room",
+      code: "PHARAN",
+      name: "   ",
+      profileKey: "2526",
+      pinMode: "register"
+    }));
+    await new Promise((r) => setTimeout(r, 5));
+    expect(s1.sent.at(-1)).toMatchObject({ type: "pin_error", code: "INVALID_NAME" });
+
+    // Register valid profile with 4-digit numeric PIN
+    manager.handleMessage(s1, JSON.stringify({
+      type: "join_room",
+      code: "PHARAN",
+      name: "P.Pharan",
+      clientId: "c1",
+      profileKey: "2526",
+      pinMode: "register"
+    }));
+    await new Promise((r) => setTimeout(r, 15));
+    expect(s1.sent.at(-1)).toMatchObject({
+      type: "room_joined",
+      code: "PHARAN",
+      resolvedName: "P.Pharan"
+    });
+    const registeredProfileId = (s1.sent.at(-1) as { profileId: string }).profileId;
+
+    // Duplicate registration rejected
+    const s2 = makeFakeSocket();
+    manager.handleMessage(s2, JSON.stringify({
+      type: "join_room",
+      code: "PHARAN",
+      name: "Imposter",
+      clientId: "c2",
+      profileKey: "2526",
+      pinMode: "register"
+    }));
+    await new Promise((r) => setTimeout(r, 15));
+    expect(s2.sent.at(-1)).toMatchObject({ type: "pin_error", code: "PIN_ALREADY_EXISTS" });
+
+    // Login from another device restores exact profileId & saved name
+    manager.handleMessage(s2, JSON.stringify({
+      type: "join_room",
+      code: "PHARAN",
+      name: "เพื่อน",
+      clientId: "c2",
+      profileKey: "2526",
+      pinMode: "login"
+    }));
+    await new Promise((r) => setTimeout(r, 15));
+    expect(s2.sent.at(-1)).toMatchObject({
+      type: "room_joined",
+      profileId: registeredProfileId,
+      resolvedName: "P.Pharan"
+    });
+
+    // Simulate admin deleting the offline stale row directly in Supabase
+    remotePresence = remotePresence.filter((p) => p.profileId !== "stale-offline-id");
+    remoteStatuses = remoteStatuses.filter((s) => s.profileId !== "stale-offline-id");
+
+    // Wait past syncFromStoreIntervalMs and trigger check_room -> stale offline row is pruned while online user remains
+    await new Promise((r) => setTimeout(r, 25));
+    manager.handleMessage(checker, JSON.stringify({ type: "check_room", code: "PHARAN" }));
+    await new Promise((r) => setTimeout(r, 20));
+
+    const presenceIds = (manager.getRoom("PHARAN")?.presence ?? []).map((p: { profileId: string }) => p.profileId);
+    expect(presenceIds).not.toContain("stale-offline-id");
+    expect(presenceIds).toContain(registeredProfileId);
+  });
 });

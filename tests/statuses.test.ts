@@ -5,7 +5,9 @@ import {
   formatStatusTimestampTh,
   hasConfirmedIdentity,
   isValidNickname,
+  isValidNumericPin,
   isValidPin,
+  sanitizeNumericPin,
   sanitizePin
 } from "../src/config/statuses";
 
@@ -159,5 +161,16 @@ describe("4-char PIN and identity validation helpers", () => {
     expect(hasConfirmedIdentity({ nickname: "   ", pin: "2526", confirmed: "1" })).toBe(false);
     expect(hasConfirmedIdentity({ nickname: "M.Pharan", pin: "252", confirmed: "1" })).toBe(false);
     expect(hasConfirmedIdentity({ nickname: "M.Pharan", pin: "25267", confirmed: "1" })).toBe(false);
+  });
+
+  it("sanitizes and validates 4-digit numeric PINs", () => {
+    expect(sanitizeNumericPin("25a2b699")).toBe("2526");
+    expect(sanitizeNumericPin("  0-1-2-3 ")).toBe("0123");
+    expect(sanitizeNumericPin("abcd")).toBe("");
+    expect(isValidNumericPin("0000")).toBe(true);
+    expect(isValidNumericPin("2526")).toBe(true);
+    expect(isValidNumericPin("25a6")).toBe(false);
+    expect(isValidNumericPin("123")).toBe(false);
+    expect(isValidNumericPin("12345")).toBe(false);
   });
 });

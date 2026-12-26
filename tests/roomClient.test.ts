@@ -462,4 +462,80 @@ describe("RoomClient reliability", () => {
 
     client.dispose();
   });
+
+  it("checks special rooms via checkRoom and reports pin_error without scheduling reconnect", async () => {
+    const sockets: FakeWebSocket[] = [];
+    const pinErrors: Array<{ code: string; message: string }> = [];
+    class TrackingFakeWebSocket extends FakeWebSocket {
+      constructor(url: string) {
+        super(url);
+        sockets.push(this);
+      }
+    }
+
+    const client = new RoomClient(
+      {
+        onStateChange: () => {},
+        onFirework: () => {},
+        onFinale: () => {},
+        onAutoShow: () => {},
+        onCountdown: () => {},
+        onTextFirework: () => {},
+        onChoreography: () => {},
+        onLantern: () => {},
+        onLanternsUpdated: () => {},
+        onDestination: () => {},
+        onReaction: () => {},
+        onWhisper: () => {},
+        onPinError: (err) => pinErrors.push(err),
+        onToast: () => {}
+      },
+      {
+        WebSocketImpl: TrackingFakeWebSocket as unknown as typeof WebSocket,
+        wsUrl: "wss://example.test/ws",
+        protocol: "https:"
+      }
+    );
+
+    const checkPromise = client.checkRoom("pharan");
+    await new Promise((r) => setTimeout(r, 15));
+    expect(sockets).toHaveLength(1);
+    expect(sockets[0].sent.at(-1)).toEqual({ type: "check_room", code: "PHARAN" });
+
+    sockets[0].serverMessage({
+      type: "room_checked",
+      code: "PHARAN",
+      isSpecial: true,
+      exists: true,
+      hasProfiles: true
+    });
+    expect(await checkPromise).toEqual({
+      code: "PHARAN",
+      isSpecial: true,
+      exists: true,
+      hasProfiles: true
+    });
+
+    client.setProfileKey("9999");
+    await client.joinRoom("PHARAN", "เพื่อน", "rayong", false, "login");
+    expect(sockets[0].sent.at(-1)).toMatchObject({
+      type: "join_room",
+      code: "PHARAN",
+      profileKey: "9999",
+      pinMode: "login"
+    });
+
+    sockets[0].serverMessage({
+      type: "pin_error",
+      code: "PIN_NOT_FOUND",
+      message: "ไม่พบรหัส PIN นี้ในห้อง"
+    });
+    expect(pinErrors).toEqual([
+      { code: "PIN_NOT_FOUND", message: "ไม่พบรหัส PIN นี้ในห้อง" }
+    ]);
+    expect(client.getState().code).toBeNull();
+    expect(client.getState().transport).toBe("none");
+
+    client.dispose();
+  });
 });

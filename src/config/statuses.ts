@@ -42,6 +42,14 @@ export function isValidPin(raw: string): boolean {
   return /^[A-Z0-9]{4}$/.test(trimmed);
 }
 
+export function sanitizeNumericPin(raw: string): string {
+  return raw.replace(/\D/g, "").slice(0, PIN_LENGTH);
+}
+
+export function isValidNumericPin(raw: string): boolean {
+  return /^\d{4}$/.test(raw.trim());
+}
+
 export function isValidNickname(raw: string): boolean {
   return raw.trim().length > 0;
 }

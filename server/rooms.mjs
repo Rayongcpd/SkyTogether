@@ -138,7 +138,9 @@ export function createRoomManager(options = {}) {
   const specialCode = sanitizeCode(options.specialRoomCode ?? process.env.SPECIAL_ROOM_CODE ?? "");
   const storagePath = options.storagePath ?? null;
   const store = options.store ?? null;
+  const syncFromStoreIntervalMs = options.syncFromStoreIntervalMs ?? 0;
   let hydrated = false;
+  let lastHydratedAt = 0;
   let hydratePromise = null;
 
   /** @type {Map<string, { code: string, destinationId: string, updatedAt: number, members: Map<string, { id: string, name: string, ws: any, clientId: string, profileId: string }>, lanterns: Array<{ id: string, text: string, tint: string, senderName: string, createdAt: number }>, statuses: Map<string, { profileId: string, name: string, emoji: string, text: string, updatedAt: number }>, presence: Map<string, { profileId: string, name: string, lastSeenAt: number }>, cleanupTimer: any }>} */
@@ -215,8 +217,17 @@ export function createRoomManager(options = {}) {
 
   loadPersistedState();
 
-  function hydrateSpecialRoom() {
-    if (!store || !specialCode || hydrated) return Promise.resolve();
+  function hydrateSpecialRoom(opts = {}) {
+    if (!store || !specialCode) return Promise.resolve();
+    const force = Boolean(opts.force);
+    const isRefresh = hydrated;
+    if (
+      hydrated &&
+      !force &&
+      !(syncFromStoreIntervalMs > 0 && Date.now() - lastHydratedAt >= syncFromStoreIntervalMs)
+    ) {
+      return Promise.resolve();
+    }
     if (hydratePromise) return hydratePromise;
     hydratePromise = (async () => {
       try {
@@ -226,40 +237,84 @@ export function createRoomManager(options = {}) {
           if (remote.destinationId) {
             room.destinationId = sanitizeDestination(remote.destinationId);
           }
-          if (Array.isArray(remote.lanterns) && remote.lanterns.length > 0) {
-            const merged = new Map();
-            for (const item of [...room.lanterns, ...remote.lanterns]) {
-              const clean = sanitizeLanternRecord(item);
-              if (clean) merged.set(clean.id, clean);
-            }
-            room.lanterns = Array.from(merged.values())
-              .sort((a, b) => a.createdAt - b.createdAt)
-              .slice(-MAX_SAVED_LANTERNS);
-          }
-          if (Array.isArray(remote.statuses) && remote.statuses.length > 0) {
-            for (const item of remote.statuses) {
-              const clean = sanitizeStatusRecord(item);
-              if (!clean) continue;
-              const existing = room.statuses.get(clean.profileId);
-              if (!existing || clean.updatedAt >= existing.updatedAt) {
-                room.statuses.set(clean.profileId, clean);
+          if (!isRefresh) {
+            if (Array.isArray(remote.lanterns) && remote.lanterns.length > 0) {
+              const merged = new Map();
+              for (const item of [...room.lanterns, ...remote.lanterns]) {
+                const clean = sanitizeLanternRecord(item);
+                if (clean) merged.set(clean.id, clean);
               }
+              room.lanterns = Array.from(merged.values())
+                .sort((a, b) => a.createdAt - b.createdAt)
+                .slice(-MAX_SAVED_LANTERNS);
             }
-            trimRoomStatuses(room);
-          }
-          if (Array.isArray(remote.presence) && remote.presence.length > 0) {
-            for (const item of remote.presence) {
-              const clean = sanitizePresenceRecord(item);
-              if (!clean) continue;
-              const existing = room.presence.get(clean.profileId);
-              if (!existing || clean.lastSeenAt >= existing.lastSeenAt) {
-                room.presence.set(clean.profileId, clean);
+            if (Array.isArray(remote.statuses) && remote.statuses.length > 0) {
+              for (const item of remote.statuses) {
+                const clean = sanitizeStatusRecord(item);
+                if (!clean) continue;
+                const existing = room.statuses.get(clean.profileId);
+                if (!existing || clean.updatedAt >= existing.updatedAt) {
+                  room.statuses.set(clean.profileId, clean);
+                }
               }
+              trimRoomStatuses(room);
             }
-            trimRoomPresence(room);
+            if (Array.isArray(remote.presence) && remote.presence.length > 0) {
+              for (const item of remote.presence) {
+                const clean = sanitizePresenceRecord(item);
+                if (!clean) continue;
+                const existing = room.presence.get(clean.profileId);
+                if (!existing || clean.lastSeenAt >= existing.lastSeenAt) {
+                  room.presence.set(clean.profileId, clean);
+                }
+              }
+              trimRoomPresence(room);
+            }
+          } else {
+            const onlineIds = getOnlineProfileIds(room);
+            if (Array.isArray(remote.lanterns)) {
+              room.lanterns = remote.lanterns
+                .map(sanitizeLanternRecord)
+                .filter(Boolean)
+                .sort((a, b) => a.createdAt - b.createdAt)
+                .slice(-MAX_SAVED_LANTERNS);
+            }
+            if (Array.isArray(remote.statuses)) {
+              const nextStatuses = new Map();
+              for (const item of remote.statuses) {
+                const clean = sanitizeStatusRecord(item);
+                if (clean) nextStatuses.set(clean.profileId, clean);
+              }
+              for (const [profileId, existing] of room.statuses.entries()) {
+                if (!onlineIds.has(profileId)) continue;
+                const remoteEntry = nextStatuses.get(profileId);
+                if (!remoteEntry || existing.updatedAt > remoteEntry.updatedAt) {
+                  nextStatuses.set(profileId, existing);
+                }
+              }
+              room.statuses = nextStatuses;
+              trimRoomStatuses(room);
+            }
+            if (Array.isArray(remote.presence)) {
+              const nextPresence = new Map();
+              for (const item of remote.presence) {
+                const clean = sanitizePresenceRecord(item);
+                if (clean) nextPresence.set(clean.profileId, clean);
+              }
+              for (const [profileId, existing] of room.presence.entries()) {
+                if (!onlineIds.has(profileId)) continue;
+                const remoteEntry = nextPresence.get(profileId);
+                if (!remoteEntry || existing.lastSeenAt > remoteEntry.lastSeenAt) {
+                  nextPresence.set(profileId, existing);
+                }
+              }
+              room.presence = nextPresence;
+              trimRoomPresence(room);
+            }
           }
           persistState();
           hydrated = true;
+          lastHydratedAt = Date.now();
         }
       } finally {
         hydratePromise = null;
@@ -631,6 +686,54 @@ export function createRoomManager(options = {}) {
       return;
     }
 
+    if (msg.type === "check_room") {
+      const code = sanitizeCode(msg.code);
+      if (code.length < 4) {
+        safeSend(ws, {
+          type: "room_checked",
+          code,
+          isSpecial: false,
+          exists: false,
+          hasProfiles: false
+        });
+        return;
+      }
+      const special = isSpecialCode(code);
+      const replyCheck = () => {
+        if (ws.readyState !== 1) return;
+        if (special) {
+          const room = rooms.get(code);
+          const hasProfiles = Boolean(room && (room.presence.size > 0 || room.statuses.size > 0));
+          safeSend(ws, {
+            type: "room_checked",
+            code,
+            isSpecial: true,
+            exists: true,
+            hasProfiles
+          });
+        } else {
+          safeSend(ws, {
+            type: "room_checked",
+            code,
+            isSpecial: false,
+            exists: rooms.has(code),
+            hasProfiles: false
+          });
+        }
+      };
+      const needsHydrate =
+        special &&
+        store &&
+        (!hydrated ||
+          (syncFromStoreIntervalMs > 0 && Date.now() - lastHydratedAt >= syncFromStoreIntervalMs));
+      if (needsHydrate) {
+        void hydrateSpecialRoom().then(replyCheck);
+      } else {
+        replyCheck();
+      }
+      return;
+    }
+
     if (msg.type === "join_room") {
       const code = sanitizeCode(msg.code);
       if (!code) {
@@ -641,6 +744,7 @@ export function createRoomManager(options = {}) {
       const special = isSpecialCode(code);
       const clientId = sanitizeClientId(msg.clientId);
       const profileKey = msg.profileKey;
+      const pinMode = msg.pinMode === "login" || msg.pinMode === "register" ? msg.pinMode : null;
       const hasCustomName = msg.hasCustomName !== false;
       const proceedJoin = () => {
         if (ws.readyState !== 1) return;
@@ -658,27 +762,84 @@ export function createRoomManager(options = {}) {
           return;
         }
 
+        let effectiveHasCustomName = hasCustomName;
+        let effectiveName = msg.name;
+        if (special && pinMode) {
+          const rawKey = String(profileKey ?? "").trim();
+          if (!/^\d{4}$/.test(rawKey)) {
+            safeSend(ws, {
+              type: "pin_error",
+              code: "INVALID_PIN",
+              message: "กรุณากรอกรหัส PIN ตัวเลข 4 หลัก"
+            });
+            return;
+          }
+          const targetProfileId = deriveProfileId(rawKey);
+          const profileExists =
+            room.presence.has(targetProfileId) || room.statuses.has(targetProfileId);
+          if (pinMode === "login") {
+            if (!profileExists) {
+              safeSend(ws, {
+                type: "pin_error",
+                code: "PIN_NOT_FOUND",
+                message: "ไม่พบรหัส PIN นี้ในห้อง"
+              });
+              return;
+            }
+            effectiveHasCustomName = false;
+          } else if (pinMode === "register") {
+            const trimmedName = String(msg.name ?? "").trim();
+            if (!trimmedName) {
+              safeSend(ws, {
+                type: "pin_error",
+                code: "INVALID_NAME",
+                message: "กรุณากรอกชื่อเล่นของคุณ"
+              });
+              return;
+            }
+            if (profileExists) {
+              safeSend(ws, {
+                type: "pin_error",
+                code: "PIN_ALREADY_EXISTS",
+                message: "รหัส PIN นี้มีผู้ใช้งานแล้ว กรุณาเลือกรหัสอื่น หรือเข้าสู่ระบบด้วย PIN เดิม"
+              });
+              return;
+            }
+            effectiveHasCustomName = true;
+            effectiveName = trimmedName;
+          }
+        }
+
         // Idempotent rejoin on the exact same live socket
         const existingMeta = socketMeta.get(ws);
         if (existingMeta && existingMeta.code === code) {
           const existingMember = room.members.get(existingMeta.memberId);
           if (existingMember) {
+            const prevProfileId = existingMember.profileId;
             const nextProfileId = resolveMemberProfileId(profileKey, clientId, existingMember.id);
+            const profileChanged = prevProfileId !== nextProfileId;
             existingMember.profileId = nextProfileId;
             const savedStatus = room.statuses.get(nextProfileId);
             const savedPresence = room.presence.get(nextProfileId);
             const cleanName =
-              !hasCustomName && (savedStatus?.name || savedPresence?.name)
+              !effectiveHasCustomName && (savedStatus?.name || savedPresence?.name)
                 ? savedStatus?.name || savedPresence?.name
-                : sanitizeName(msg.name);
+                : sanitizeName(effectiveName);
             const nameChanged = existingMember.name !== cleanName;
             existingMember.name = cleanName;
             if (clientId) existingMember.clientId = clientId;
-            if (savedStatus && hasCustomName && savedStatus.name !== cleanName) {
+            if (savedStatus && effectiveHasCustomName && savedStatus.name !== cleanName) {
               savedStatus.name = cleanName;
               if (special) {
                 persistState();
                 store?.upsertStatus?.(room.code, savedStatus);
+              }
+            }
+            if (effectiveHasCustomName) {
+              for (const other of room.members.values()) {
+                if (other.profileId === nextProfileId && other.name !== cleanName) {
+                  other.name = cleanName;
+                }
               }
             }
             room.updatedAt = Date.now();
@@ -704,7 +865,7 @@ export function createRoomManager(options = {}) {
               lanterns: special ? room.lanterns : [],
               created: false
             });
-            if (nameChanged) {
+            if (nameChanged || profileChanged) {
               broadcast(room, {
                 type: "room_state",
                 code: room.code,
@@ -719,10 +880,23 @@ export function createRoomManager(options = {}) {
         }
 
         leaveCurrentRoom(ws);
-        joinMemberToRoom(ws, room, msg.name, created, clientId, profileKey, hasCustomName);
+        joinMemberToRoom(
+          ws,
+          room,
+          effectiveName,
+          created,
+          clientId,
+          profileKey,
+          effectiveHasCustomName
+        );
       };
 
-      if (special && store && !hydrated) {
+      const needsHydrate =
+        special &&
+        store &&
+        (!hydrated ||
+          (syncFromStoreIntervalMs > 0 && Date.now() - lastHydratedAt >= syncFromStoreIntervalMs));
+      if (needsHydrate) {
         void hydrateSpecialRoom().then(proceedJoin);
         return;
       }
@@ -1207,7 +1381,7 @@ export function attachRoomServer(httpServer) {
   const wss = new WebSocketServer({ noServer: true });
   const storagePath = path.resolve(process.cwd(), "data", "rooms-state.json");
   const store = createSupabaseStore();
-  const manager = createRoomManager({ storagePath, store });
+  const manager = createRoomManager({ storagePath, store, syncFromStoreIntervalMs: 5_000 });
 
   const onUpgrade = (req, socket, head) => {
     try {

@@ -40,8 +40,18 @@ export interface RoomClientCallbacks {
     updatedBy?: { profileId: string; name: string; emoji: string; text: string } | null;
   }) => void;
   onProfileResolved?: (payload: { profileId: string; resolvedName?: string; switched: boolean }) => void;
+  onPinError?: (payload: { code: string; message: string }) => void;
   onToast: (message: string) => void;
 }
+
+export interface RoomCheckResult {
+  code: string;
+  isSpecial: boolean;
+  exists: boolean;
+  hasProfiles: boolean;
+}
+
+export type PinAuthMode = "login" | "register";
 
 export interface RoomClientOptions {
   WebSocketImpl?: typeof WebSocket;
@@ -60,6 +70,7 @@ interface DesiredRoom {
   code: string;
   name: string;
   destinationId: DestinationId;
+  pinMode?: PinAuthMode;
 }
 
 const CHANNEL_NAME = "skytogether-room-v1";
@@ -158,6 +169,7 @@ export class RoomClient {
   private wakePingTimer: ReturnType<typeof setTimeout> | null = null;
   private lastServerActivityAt = 0;
   private desiredRoom: DesiredRoom | null = null;
+  private pendingRoomChecks = new Map<string, Array<(result: RoomCheckResult) => void>>();
   private reconnectAttempt = 0;
   private isReconnectingJoin = false;
   private channel: BroadcastChannel | null = null;
@@ -518,7 +530,8 @@ export class RoomClient {
           destinationId: this.lastDest,
           clientId: this.clientId,
           profileKey: this.profileKey,
-          hasCustomName: this.hasCustomName
+          hasCustomName: this.hasCustomName,
+          ...(this.desiredRoom.pinMode ? { pinMode: this.desiredRoom.pinMode } : {})
         })
       );
     } catch {
@@ -560,6 +573,35 @@ export class RoomClient {
       case "pong": {
         break;
       }
+      case "room_checked": {
+        const result: RoomCheckResult = {
+          code: sanitizeCode(String(msg.code ?? "")),
+          isSpecial: Boolean(msg.isSpecial),
+          exists: Boolean(msg.exists),
+          hasProfiles: Boolean(msg.hasProfiles)
+        };
+        const waiters = this.pendingRoomChecks.get(result.code);
+        if (waiters) {
+          this.pendingRoomChecks.delete(result.code);
+          waiters.forEach((resolve) => resolve(result));
+        }
+        break;
+      }
+      case "pin_error": {
+        if (!this.state.code) {
+          this.desiredRoom = null;
+          this.isReconnectingJoin = false;
+          this.reconnectAttempt = 0;
+          this.clearReconnectTimer();
+          this.state.transport = "none";
+          this.emitState();
+        }
+        this.cb.onPinError?.({
+          code: String(msg.code ?? "PIN_ERROR"),
+          message: String(msg.message ?? "รหัส PIN ไม่ถูกต้อง")
+        });
+        break;
+      }
       case "room_joined": {
         const code = String(msg.code ?? "");
         const isSpecial = Boolean(msg.isSpecial);
@@ -588,10 +630,12 @@ export class RoomClient {
           isSpecial,
           autoShow: Boolean(msg.autoShow)
         };
+        const prevPinMode = this.desiredRoom?.code === code ? this.desiredRoom.pinMode : undefined;
         this.desiredRoom = {
           code,
           name: this.displayName,
-          destinationId: this.state.destinationId
+          destinationId: this.state.destinationId,
+          ...(prevPinMode ? { pinMode: prevPinMode === "register" ? "login" : prevPinMode } : {})
         };
         this.emitState();
 
@@ -1040,7 +1084,61 @@ export class RoomClient {
     this.cb.onToast("ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ห้องได้ กรุณาลองใหม่อีกครั้ง");
   }
 
-  async joinRoom(code: string, name: string, destinationId: DestinationId, hasCustomName = true): Promise<void> {
+  async checkRoom(code: string): Promise<RoomCheckResult | null> {
+    const cleanCode = sanitizeCode(code);
+    if (cleanCode.length < 4) return null;
+    if (this.isFileProtocol()) {
+      return { code: cleanCode, isSpecial: false, exists: true, hasProfiles: false };
+    }
+
+    const generation = this.connectGeneration;
+    const ok = await this.connectWsWithRetry(generation);
+    if (generation !== this.connectGeneration || !ok || !this.isWsOpen(this.ws)) {
+      return null;
+    }
+
+    return new Promise<RoomCheckResult | null>((resolve) => {
+      let settled = false;
+      const done = (result: RoomCheckResult | null) => {
+        if (settled) return;
+        settled = true;
+        globalThis.clearTimeout(timer);
+        resolve(result);
+      };
+      const timer = globalThis.setTimeout(() => {
+        const list = this.pendingRoomChecks.get(cleanCode);
+        if (list) {
+          const next = list.filter((fn) => fn !== onResult);
+          if (next.length > 0) this.pendingRoomChecks.set(cleanCode, next);
+          else this.pendingRoomChecks.delete(cleanCode);
+        }
+        done(null);
+      }, 6_000);
+      const onResult = (result: RoomCheckResult) => done(result);
+      const existing = this.pendingRoomChecks.get(cleanCode) ?? [];
+      existing.push(onResult);
+      this.pendingRoomChecks.set(cleanCode, existing);
+      try {
+        this.ws?.send(JSON.stringify({ type: "check_room", code: cleanCode }));
+      } catch {
+        const list = this.pendingRoomChecks.get(cleanCode);
+        if (list) {
+          const next = list.filter((fn) => fn !== onResult);
+          if (next.length > 0) this.pendingRoomChecks.set(cleanCode, next);
+          else this.pendingRoomChecks.delete(cleanCode);
+        }
+        done(null);
+      }
+    });
+  }
+
+  async joinRoom(
+    code: string,
+    name: string,
+    destinationId: DestinationId,
+    hasCustomName = true,
+    pinMode?: PinAuthMode
+  ): Promise<void> {
     if (this.profileKey.length < 4) {
       this.cb.onToast("กรุณากำหนด PIN 4 ตัวก่อนเข้าห้อง");
       return;
@@ -1062,7 +1160,12 @@ export class RoomClient {
     this.clearReconnectTimer();
     this.isReconnectingJoin = false;
     this.reconnectAttempt = 0;
-    this.desiredRoom = { code: cleanCode, name: this.displayName, destinationId };
+    this.desiredRoom = {
+      code: cleanCode,
+      name: this.displayName,
+      destinationId,
+      ...(pinMode ? { pinMode } : {})
+    };
     const generation = ++this.connectGeneration;
 
     if (!this.state.code) {
@@ -1083,7 +1186,8 @@ export class RoomClient {
           destinationId,
           clientId: this.clientId,
           profileKey: this.profileKey,
-          hasCustomName: this.hasCustomName
+          hasCustomName: this.hasCustomName,
+          ...(pinMode ? { pinMode } : {})
         })
       );
       return;
