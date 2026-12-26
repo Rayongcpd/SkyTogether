@@ -407,11 +407,28 @@ function refreshStatusViews(): void {
   syncRoomUI(el, room);
 }
 
+function syncRoomUrlParam(code: string | null): void {
+  try {
+    const url = new URL(window.location.href);
+    if (code) {
+      if (url.searchParams.get("room") === code) return;
+      url.searchParams.set("room", code);
+    } else {
+      if (!url.searchParams.has("room")) return;
+      url.searchParams.delete("room");
+    }
+    window.history.replaceState({}, "", url.toString());
+  } catch {
+    // Ignore URL / history restrictions
+  }
+}
+
 const roomClient = new RoomClient(
   {
     onStateChange: (state) => {
       syncRoomUI(el, state);
-      if (state.code && state.code === prevRoomCode) {
+      const prevCode = prevRoomCode;
+      if (state.code && state.code === prevCode) {
         if (state.members.length > prevMemberCount) {
           sharkBuddy.reactToMemberChange("join");
         } else if (state.members.length < prevMemberCount) {
@@ -420,7 +437,16 @@ const roomClient = new RoomClient(
       }
       prevRoomCode = state.code;
       prevMemberCount = state.members.length;
-      if (!state.code) {
+      if (state.code) {
+        syncRoomUrlParam(state.code);
+        if (state.code !== prevCode) {
+          el.joinCodeInput.value = "";
+        }
+      } else {
+        if (prevCode) {
+          syncRoomUrlParam(null);
+          el.joinCodeInput.value = "";
+        }
         hasShownInitialLanternToast = false;
         senderActivity.clear();
         clearLauncherActivity(el.launcherActivity);
@@ -1193,6 +1219,8 @@ function copyPersonalCrossDeviceLink(): void {
   const code = roomClient.getState().code;
   if (code) {
     url.searchParams.set("room", code);
+  } else {
+    url.searchParams.delete("room");
   }
   url.searchParams.set("me", pin);
   copyText(url.toString());
@@ -1710,6 +1738,8 @@ el.copyLinkBtn.addEventListener("click", copyRoomInviteLink);
 
 el.leaveRoomBtn.addEventListener("click", () => {
   roomClient.leaveRoom();
+  syncRoomUrlParam(null);
+  el.joinCodeInput.value = "";
   el.roomModal.classList.remove("open");
 });
 
@@ -1809,7 +1839,6 @@ if (ingestedMeParam) {
   showToast(el, `โหลดตัวตนข้ามเครื่อง (PIN ${initialProfileKey}) แล้ว ✨`);
 }
 if (roomParam && roomParam.length >= 4) {
-  el.joinCodeInput.value = roomParam;
   void roomClient.joinRoom(roomParam, getMyName(), currentDestId, hasCustomName);
 }
 
