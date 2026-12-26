@@ -24,8 +24,6 @@ export interface HudElements {
   locClock: HTMLElement;
   locTh: HTMLElement;
   locSubtitle: HTMLElement;
-  statusBoard: HTMLElement;
-  statusBoardList: HTMLElement;
   statusPopover: HTMLElement;
   closeStatusBtn: HTMLButtonElement;
   statusPresetGrid: HTMLElement;
@@ -157,8 +155,6 @@ export function getHudElements(): HudElements {
     locClock: byId("locClock"),
     locTh: byId("locTh"),
     locSubtitle: byId("locSubtitle"),
-    statusBoard: byId("statusBoard"),
-    statusBoardList: byId("statusBoardList"),
     statusPopover: byId("statusPopover"),
     closeStatusBtn: byId("closeStatusBtn"),
     statusPresetGrid: byId("statusPresetGrid"),
@@ -563,103 +559,6 @@ export interface LocalStatusValue {
   emoji: string;
   text: string;
   updatedAt: number;
-}
-
-export function renderStatusBoard(
-  el: HudElements,
-  opts: {
-    myName: string;
-    myStatus: LocalStatusValue | null;
-    room: RoomState;
-    onOpenPicker: () => void;
-  }
-): void {
-  const { myName, myStatus, room, onOpenPicker } = opts;
-  el.statusBoardList.innerHTML = "";
-
-  // Determine my displayed status: prefer room status for my profileId if present
-  const myRoomStatus = room.profileId
-    ? room.statuses.find((s) => s.profileId === room.profileId) ?? null
-    : null;
-  const activeSelfStatus = myRoomStatus
-    ? { emoji: myRoomStatus.emoji, text: myRoomStatus.text, updatedAt: myRoomStatus.updatedAt }
-    : myStatus;
-
-  const selfBtn = document.createElement("button");
-  selfBtn.type = "button";
-  selfBtn.className = "status-row self";
-  selfBtn.title = "คลิกเพื่อเปลี่ยนสถานะของคุณ (U)";
-  selfBtn.addEventListener("click", onOpenPicker);
-
-  const selfDot = document.createElement("span");
-  selfDot.className = "status-presence-dot online";
-
-  const selfEmoji = document.createElement("span");
-  selfEmoji.className = "status-row-emoji";
-  selfEmoji.textContent = activeSelfStatus?.text ? activeSelfStatus.emoji : "💬";
-
-  const selfNameEl = document.createElement("span");
-  selfNameEl.className = "status-row-name self";
-  selfNameEl.textContent = myName || "ฉัน";
-
-  const selfTextEl = document.createElement("span");
-  selfTextEl.className = activeSelfStatus?.text ? "status-row-text" : "status-row-text empty";
-  selfTextEl.textContent = activeSelfStatus?.text ? activeSelfStatus.text : "ตั้งสถานะของคุณ...";
-
-  selfBtn.appendChild(selfDot);
-  selfBtn.appendChild(selfEmoji);
-  selfBtn.appendChild(selfNameEl);
-  selfBtn.appendChild(selfTextEl);
-
-  if (activeSelfStatus?.text && activeSelfStatus.updatedAt) {
-    const t = document.createElement("span");
-    t.className = "status-row-time";
-    t.textContent = formatRelativeTimeTh(activeSelfStatus.updatedAt);
-    selfBtn.appendChild(t);
-  } else {
-    const edit = document.createElement("span");
-    edit.className = "status-row-edit";
-    edit.textContent = "แก้ไข";
-    selfBtn.appendChild(edit);
-  }
-  el.statusBoardList.appendChild(selfBtn);
-
-  // Friends' statuses when in a room (online first, then offline saved)
-  if (!room.code) return;
-  const friends = room.statuses.filter((s) => s.profileId !== room.profileId && s.text);
-  friends.forEach((s) => {
-    const row = document.createElement("div");
-    row.className = "status-row";
-
-    const dot = document.createElement("span");
-    dot.className = s.online ? "status-presence-dot online" : "status-presence-dot";
-
-    const emojiEl = document.createElement("span");
-    emojiEl.className = "status-row-emoji";
-    emojiEl.textContent = s.emoji;
-
-    const nameEl = document.createElement("span");
-    nameEl.className = "status-row-name";
-    nameEl.textContent = s.name;
-
-    const textEl = document.createElement("span");
-    textEl.className = "status-row-text";
-    textEl.textContent = s.text;
-
-    row.appendChild(dot);
-    row.appendChild(emojiEl);
-    row.appendChild(nameEl);
-    row.appendChild(textEl);
-
-    if (s.updatedAt) {
-      const t = document.createElement("span");
-      t.className = "status-row-time";
-      t.textContent = formatRelativeTimeTh(s.updatedAt);
-      row.appendChild(t);
-    }
-
-    el.statusBoardList.appendChild(row);
-  });
 }
 
 export function buildStatusPopoverControls(

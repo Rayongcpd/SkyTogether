@@ -32,7 +32,6 @@ import {
   formatLocalTime,
   getHudElements,
   renderSavedLanterns,
-  renderStatusBoard,
   showToast,
   spawnWhisperBubble,
   syncDockActiveStates,
@@ -391,12 +390,6 @@ const roomUiHandlers = {
 
 function refreshStatusViews(): void {
   const room = roomClient.getState();
-  renderStatusBoard(el, {
-    myName: getMyName(),
-    myStatus: myLocalStatus,
-    room,
-    onOpenPicker: openStatusPopover
-  });
   syncStatusPopoverActive(el, selectedStatusEmoji, myLocalStatus);
   syncRoomUI(el, room, roomUiHandlers);
 }
@@ -405,12 +398,6 @@ const roomClient = new RoomClient(
   {
     onStateChange: (state) => {
       syncRoomUI(el, state, roomUiHandlers);
-      renderStatusBoard(el, {
-        myName: getMyName(),
-        myStatus: myLocalStatus,
-        room: state,
-        onOpenPicker: openStatusPopover
-      });
       if (state.code && state.code === prevRoomCode) {
         if (state.members.length > prevMemberCount) {
           sharkBuddy.reactToMemberChange("join");
@@ -1205,14 +1192,11 @@ updateLocationHeader(el, currentDestId);
 audio.setAmbientKind(getDestination(currentDestId).water.ambientSound);
 audio.setAmbienceEnabled(settings.ambience);
 
-// Keep live relative timestamps on status board updated every 30s
+// Keep live relative timestamps in the room modal updated every 30s
 window.setInterval(() => {
-  renderStatusBoard(el, {
-    myName: getMyName(),
-    myStatus: myLocalStatus,
-    room: roomClient.getState(),
-    onOpenPicker: openStatusPopover
-  });
+  if (el.roomModal.classList.contains("open")) {
+    syncRoomUI(el, roomClient.getState(), roomUiHandlers);
+  }
 }, 30_000);
 
 // Keep live destination clock updated every second + London hourly Big Ben chime
