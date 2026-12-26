@@ -12,7 +12,7 @@ import type {
 } from "./types";
 import { DESTINATIONS, getDestination } from "./config/destinations";
 import { SOLID_PALETTES } from "./config/fireworks";
-import { generateProfileKey, sanitizeProfileKey } from "./config/statuses";
+import { generateProfileKey, parseCustomStatusInput, sanitizeProfileKey } from "./config/statuses";
 import { clamp, pick, rand } from "./engine/noise";
 import { AudioEngine } from "./engine/audioEngine";
 import { MusicEngine } from "./engine/musicEngine";
@@ -27,7 +27,7 @@ import { RoomClient } from "./services/roomClient";
 import {
   bindLanternTintSelector,
   buildDockControls,
-  buildStatusPopoverControls,
+  buildStatusPresetChips,
   copyText,
   formatLocalTime,
   getHudElements,
@@ -38,7 +38,7 @@ import {
   syncProfilePinUI,
   syncRoomUI,
   syncSettingsUI,
-  syncStatusPopoverActive,
+  syncStatusControls,
   updateLocationHeader,
   type LocalStatusValue
 } from "./ui/hud";
@@ -279,7 +279,6 @@ let hasShownInitialLanternToast = false;
 let prevRoomCode: string | null = null;
 let prevMemberCount = 0;
 let hasCustomName = false;
-let selectedStatusEmoji = "🏠";
 let myLocalStatus: LocalStatusValue | null = null;
 let initialProfileKey = "";
 let ingestedMeParam = false;
@@ -305,7 +304,6 @@ try {
         text: parsed.text.trim().slice(0, 40),
         updatedAt: typeof parsed.updatedAt === "number" ? parsed.updatedAt : Date.now()
       };
-      selectedStatusEmoji = myLocalStatus.emoji;
     }
   }
 } catch {
@@ -378,19 +376,24 @@ function saveProfileKeyLocal(key: string): void {
 }
 
 const roomUiHandlers = {
-  onOpenStatusPicker: () => {
-    el.roomModal.classList.remove("open");
-    openStatusPopover();
-  },
   onDeleteOfflineStatus: (profileId: string) => {
     roomClient.deleteStatus(profileId);
     showToast(el, "ลบสถานะแล้ว");
   }
 };
 
+function getActiveSelfStatus(): LocalStatusValue | null {
+  const room = roomClient.getState();
+  if (room.profileId) {
+    const mine = room.statuses.find((s) => s.profileId === room.profileId);
+    if (mine) return { emoji: mine.emoji, text: mine.text, updatedAt: mine.updatedAt };
+  }
+  return myLocalStatus;
+}
+
 function refreshStatusViews(): void {
   const room = roomClient.getState();
-  syncStatusPopoverActive(el, selectedStatusEmoji, myLocalStatus);
+  syncStatusControls(el, getActiveSelfStatus());
   syncRoomUI(el, room, roomUiHandlers);
 }
 
@@ -417,7 +420,6 @@ const roomClient = new RoomClient(
         const mine = statuses.find((s) => s.profileId === myProfileId);
         if (mine) {
           saveMyLocalStatus({ emoji: mine.emoji, text: mine.text, updatedAt: mine.updatedAt });
-          selectedStatusEmoji = mine.emoji;
         }
       }
       refreshStatusViews();
@@ -439,7 +441,6 @@ const roomClient = new RoomClient(
       const existing = roomClient.getState().statuses.find((s) => s.profileId === profileId);
       if (existing) {
         saveMyLocalStatus({ emoji: existing.emoji, text: existing.text, updatedAt: existing.updatedAt });
-        selectedStatusEmoji = existing.emoji;
       } else if (!switched && myLocalStatus?.text) {
         roomClient.updateStatus(myLocalStatus.emoji, myLocalStatus.text);
       }
@@ -593,7 +594,6 @@ function triggerGrandFinale(): void {
 }
 
 function closeAllPopovers(): void {
-  el.statusPopover.classList.remove("open");
   el.lanternPopover.classList.remove("open");
   el.settingsPopover.classList.remove("open");
   el.showStudioPopover.classList.remove("open");
@@ -607,19 +607,15 @@ function closeAllPopovers(): void {
   el.reactionPickerBtn.classList.remove("open");
 }
 
-function openStatusPopover(): void {
-  const willOpen = !el.statusPopover.classList.contains("open");
+function openRoomModal(): void {
   closeAllPopovers();
-  if (willOpen) {
-    syncProfilePinUI(el, roomClient.getProfileKey());
-    el.statusCustomInput.value = myLocalStatus?.text ?? "";
-    syncStatusPopoverActive(el, selectedStatusEmoji, myLocalStatus);
-    el.statusPopover.classList.add("open");
-    el.statusCustomInput.focus();
-  }
+  syncProfilePinUI(el, roomClient.getProfileKey());
+  syncStatusControls(el, getActiveSelfStatus());
+  syncRoomUI(el, roomClient.getState(), roomUiHandlers);
+  el.roomModal.classList.add("open");
 }
 
-function applyMyStatus(emoji: string, text: string, closeAfter = true): void {
+function applyMyStatus(emoji: string, text: string): void {
   const cleanText = text.trim().slice(0, 40);
   const cleanEmoji = emoji.trim().slice(0, 8) || "✨";
   if (!cleanText) {
@@ -629,18 +625,15 @@ function applyMyStatus(emoji: string, text: string, closeAfter = true): void {
     }
     refreshStatusViews();
     showToast(el, "ล้างสถานะของคุณแล้ว");
-    if (closeAfter) el.statusPopover.classList.remove("open");
     return;
   }
   const next: LocalStatusValue = { emoji: cleanEmoji, text: cleanText, updatedAt: Date.now() };
-  selectedStatusEmoji = cleanEmoji;
   saveMyLocalStatus(next);
   if (roomClient.getState().code) {
     roomClient.updateStatus(cleanEmoji, cleanText);
   }
   refreshStatusViews();
   showToast(el, `อัปเดตสถานะ: ${cleanEmoji} ${cleanText}`);
-  if (closeAfter) el.statusPopover.classList.remove("open");
 }
 
 function clearCountdownTimers(): void {
@@ -1119,25 +1112,24 @@ el.destPickerBtn.addEventListener("click", () => toggleDockTray(el.destPickerBtn
 el.fireworkPickerBtn.addEventListener("click", () => toggleDockTray(el.fireworkPickerBtn, el.fireworkPopover));
 el.reactionPickerBtn.addEventListener("click", () => toggleDockTray(el.reactionPickerBtn, el.reactionPopover));
 
-buildStatusPopoverControls(
-  el,
-  (emoji, text) => applyMyStatus(emoji, text, true),
-  (emoji) => {
-    selectedStatusEmoji = emoji;
-    syncStatusPopoverActive(el, selectedStatusEmoji, myLocalStatus);
-  }
-);
+buildStatusPresetChips(el, (emoji, text) => applyMyStatus(emoji, text));
 syncProfilePinUI(el, roomClient.getProfileKey());
 refreshStatusViews();
 
-el.closeStatusBtn.addEventListener("click", () => el.statusPopover.classList.remove("open"));
-el.saveStatusBtn.addEventListener("click", () => applyMyStatus(selectedStatusEmoji, el.statusCustomInput.value, true));
+function handleSaveCustomStatus(): void {
+  const { emoji, text } = parseCustomStatusInput(el.statusCustomInput.value);
+  if (!text) return;
+  applyMyStatus(emoji, text);
+  el.statusCustomInput.value = "";
+}
+
+el.saveStatusBtn.addEventListener("click", handleSaveCustomStatus);
 el.statusCustomInput.addEventListener("keydown", (e) => {
-  if (e.key === "Enter") applyMyStatus(selectedStatusEmoji, el.statusCustomInput.value, true);
+  if (e.key === "Enter") handleSaveCustomStatus();
 });
 el.clearStatusBtn.addEventListener("click", () => {
   el.statusCustomInput.value = "";
-  applyMyStatus(selectedStatusEmoji, "", false);
+  applyMyStatus("✨", "");
 });
 
 function copyPersonalCrossDeviceLink(): void {
@@ -1152,16 +1144,17 @@ function copyPersonalCrossDeviceLink(): void {
   showToast(el, "คัดลอกลิงก์ตัวตนข้ามเครื่องแล้ว (เก็บไว้ใช้ส่วนตัวนะ)");
 }
 
-el.copyPinBtn.addEventListener("click", () => {
+el.roomProfilePin.addEventListener("click", () => {
   const pin = roomClient.getProfileKey();
   copyText(pin);
   showToast(el, `คัดลอก PIN ${pin} แล้ว`);
 });
-el.copyPersonalLinkBtn.addEventListener("click", copyPersonalCrossDeviceLink);
 el.roomCopyPersonalLinkBtn.addEventListener("click", copyPersonalCrossDeviceLink);
-el.roomOpenStatusBtn.addEventListener("click", () => {
-  el.roomModal.classList.remove("open");
-  openStatusPopover();
+el.togglePinEditBtn.addEventListener("click", () => {
+  const isOpen = el.pinEditRow.style.display !== "none";
+  el.pinEditRow.style.display = isOpen ? "none" : "flex";
+  el.togglePinEditBtn.textContent = isOpen ? "เปลี่ยน PIN" : "ซ่อน";
+  if (!isOpen) el.profilePinInput.focus();
 });
 
 function handleApplyProfilePin(): void {
@@ -1178,6 +1171,8 @@ function handleApplyProfilePin(): void {
     roomClient.setProfileKey(clean);
   }
   el.profilePinInput.value = "";
+  el.pinEditRow.style.display = "none";
+  el.togglePinEditBtn.textContent = "เปลี่ยน PIN";
   showToast(el, `สลับไปใช้ PIN ${clean} แล้ว`);
 }
 
@@ -1554,12 +1549,7 @@ el.reactionBar.querySelectorAll<HTMLButtonElement>(".react-btn").forEach((btn) =
 });
 
 // Room Modal
-el.watchTogetherBtn.addEventListener("click", () => {
-  closeAllPopovers();
-  syncProfilePinUI(el, roomClient.getProfileKey());
-  syncRoomUI(el, roomClient.getState(), roomUiHandlers);
-  el.roomModal.classList.add("open");
-});
+el.watchTogetherBtn.addEventListener("click", openRoomModal);
 
 el.closeModalBtn.addEventListener("click", () => el.roomModal.classList.remove("open"));
 el.roomModal.addEventListener("click", (e) => {
@@ -1696,7 +1686,7 @@ window.addEventListener("keydown", (e) => {
       toggleSharkBuddy();
       break;
     case "u":
-      openStatusPopover();
+      openRoomModal();
       break;
     case "a":
       toggleAutoShow();

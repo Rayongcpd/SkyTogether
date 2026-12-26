@@ -92,42 +92,6 @@
       <span>แสดงเมนู</span>
     </button>
 
-    <!-- Status & Cross-Device Profile Popover -->
-    <div class="popover status-popover" id="statusPopover">
-      <div class="popover-title">
-        <span>สถานะของคุณ &amp; โปรไฟล์</span>
-        <button type="button" class="btn-ghost" id="closeStatusBtn" style="padding:2px 8px;font-size:11px;">ปิด</button>
-      </div>
-
-      <div class="status-preset-grid" id="statusPresetGrid"></div>
-
-      <div class="studio-section">
-        <span class="studio-label">กำหนดสถานะเอง</span>
-        <div class="status-emoji-row" id="statusEmojiRow"></div>
-        <div class="status-custom-row">
-          <input type="text" id="statusCustomInput" class="glass-input" maxlength="40" placeholder="เช่น ถึงบ้านแล้ว, ออกไปดูทะเล..." />
-          <button type="button" class="btn-gold status-save-btn" id="saveStatusBtn">บันทึก</button>
-        </div>
-        <button type="button" class="text-link-btn" id="clearStatusBtn" style="align-self:flex-start;">ล้างสถานะของฉัน</button>
-      </div>
-
-      <div class="pin-section">
-        <div class="pin-header">
-          <span class="studio-label">รหัสตัวตนข้ามเครื่อง (PIN)</span>
-          <span class="pin-code-pill" id="profilePinDisplay">------</span>
-        </div>
-        <div class="pin-actions-row">
-          <button type="button" class="btn-ghost pin-action-btn" id="copyPinBtn">คัดลอก PIN</button>
-          <button type="button" class="btn-gold pin-action-btn" id="copyPersonalLinkBtn">ลิงก์ข้ามเครื่อง</button>
-        </div>
-        <div class="name-row">
-          <input type="text" id="profilePinInput" class="glass-input" maxlength="16" placeholder="กรอก PIN เดิมหรือตั้งใหม่ (4+ ตัว)..." style="text-transform:uppercase;letter-spacing:0.12em;font-family:var(--mono-font);" />
-          <button type="button" class="btn-gold" id="applyPinBtn" style="white-space:nowrap;">ใช้รหัสนี้</button>
-        </div>
-        <p class="pin-helper-text">เปลี่ยนชื่อได้โดยยังเป็นคนเดิม • ใช้ PIN หรือลิงก์เดิมเมื่อเปลี่ยนเครื่อง</p>
-      </div>
-    </div>
-
     <!-- Wish Lantern Popover -->
     <div class="popover" id="lanternPopover">
       <div class="popover-title">
@@ -415,20 +379,38 @@
             </div>
           </div>
 
-          <div class="pin-inline-box">
-            <div class="pin-inline-meta">
-              <span class="field-label">PIN ข้ามเครื่องของคุณ</span>
-              <span class="pin-code-pill" id="roomProfilePin">------</span>
+          <div class="field-group status-quick-box">
+            <div class="status-quick-header">
+              <span class="field-label">สถานะของคุณ</span>
+              <button type="button" class="text-link-btn" id="clearStatusBtn" style="display:none;">ล้างสถานะ</button>
             </div>
-            <div class="pin-inline-actions">
-              <button type="button" class="btn-ghost" id="roomOpenStatusBtn" style="padding:5px 10px;font-size:11.5px;">ตั้งสถานะ / PIN</button>
-              <button type="button" class="btn-gold" id="roomCopyPersonalLinkBtn" style="padding:5px 10px;font-size:11.5px;">ลิงก์ข้ามเครื่อง</button>
+            <div class="status-preset-grid" id="statusPresetGrid"></div>
+            <div class="status-custom-row">
+              <input type="text" id="statusCustomInput" class="glass-input" maxlength="40" placeholder="หรือพิมพ์สถานะเอง..." />
+              <button type="button" class="btn-gold status-save-btn" id="saveStatusBtn">ตั้ง</button>
             </div>
           </div>
 
           <div class="field-group">
             <span class="field-label" id="memberCountLabel">กำลังชมอยู่ด้วยกัน</span>
             <div class="member-list member-status-list" id="memberList"></div>
+          </div>
+
+          <div class="pin-inline-box">
+            <div class="pin-inline-bar">
+              <button type="button" class="pin-code-pill pin-copy-pill" id="roomProfilePin" title="คลิกเพื่อคัดลอก PIN">PIN: ------</button>
+              <div class="pin-inline-actions">
+                <button type="button" class="btn-ghost pin-mini-btn" id="togglePinEditBtn">เปลี่ยน PIN</button>
+                <button type="button" class="btn-gold pin-mini-btn" id="roomCopyPersonalLinkBtn">ลิงก์ข้ามเครื่อง</button>
+              </div>
+            </div>
+            <div class="pin-edit-row" id="pinEditRow" style="display:none;">
+              <div class="name-row">
+                <input type="text" id="profilePinInput" class="glass-input" maxlength="16" placeholder="กรอก PIN เดิมหรือตั้งใหม่ (4+ ตัว)..." style="text-transform:uppercase;letter-spacing:0.12em;font-family:var(--mono-font);" />
+                <button type="button" class="btn-gold" id="applyPinBtn" style="white-space:nowrap;">ใช้รหัส</button>
+              </div>
+              <p class="pin-helper-text">ใช้ PIN หรือลิงก์เดิมเมื่อเปลี่ยนเครื่อง • เปลี่ยนชื่อได้โดยยังเป็นคนเดิม</p>
+            </div>
           </div>
 
           <div class="row-actions">

@@ -9,12 +9,23 @@ export const STATUS_PRESETS: StatusPreset[] = [
   { emoji: "🌤️", text: "ออกไปข้างนอกนะ" },
   { emoji: "🌊", text: "ออกไปดูทะเล" },
   { emoji: "🍽️", text: "กำลังกินข้าว" },
-  { emoji: "🎆", text: "กำลังดูพลุอยู่" },
-  { emoji: "💼", text: "ทำงาน / เรียนอยู่" },
-  { emoji: "😴", text: "ง่วงแล้ว พักผ่อนนะ" }
+  { emoji: "😴", text: "พักผ่อนนะ" }
 ];
 
-export const STATUS_EMOJIS = ["✨", "🏠", "🚗", "🌤️", "🌊", "🍽️", "🎆", "💼", "😴", "🦈", "❤️"];
+const LEADING_EMOJI_RE = /^(\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic})*)\s*(.*)$/u;
+
+export function parseCustomStatusInput(raw: string): { emoji: string; text: string } {
+  const cleaned = raw.trim();
+  if (!cleaned) return { emoji: "✨", text: "" };
+  const match = cleaned.match(LEADING_EMOJI_RE);
+  if (match && match[2]?.trim()) {
+    return {
+      emoji: match[1].slice(0, 8),
+      text: match[2].trim().slice(0, 40)
+    };
+  }
+  return { emoji: "✨", text: cleaned.slice(0, 40) };
+}
 
 const PROFILE_KEY_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 

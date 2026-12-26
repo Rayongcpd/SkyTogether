@@ -11,7 +11,7 @@ import type {
 } from "../types";
 import { DESTINATIONS, getDestination } from "../config/destinations";
 import { PALETTES, SHAPES } from "../config/fireworks";
-import { STATUS_EMOJIS, STATUS_PRESETS, formatRelativeTimeTh } from "../config/statuses";
+import { STATUS_PRESETS, formatRelativeTimeTh } from "../config/statuses";
 
 export interface HudElements {
   stage: HTMLElement;
@@ -24,20 +24,15 @@ export interface HudElements {
   locClock: HTMLElement;
   locTh: HTMLElement;
   locSubtitle: HTMLElement;
-  statusPopover: HTMLElement;
-  closeStatusBtn: HTMLButtonElement;
   statusPresetGrid: HTMLElement;
-  statusEmojiRow: HTMLElement;
   statusCustomInput: HTMLInputElement;
   saveStatusBtn: HTMLButtonElement;
   clearStatusBtn: HTMLButtonElement;
-  profilePinDisplay: HTMLElement;
-  copyPinBtn: HTMLButtonElement;
-  copyPersonalLinkBtn: HTMLButtonElement;
   profilePinInput: HTMLInputElement;
   applyPinBtn: HTMLButtonElement;
-  roomProfilePin: HTMLElement;
-  roomOpenStatusBtn: HTMLButtonElement;
+  roomProfilePin: HTMLButtonElement;
+  togglePinEditBtn: HTMLButtonElement;
+  pinEditRow: HTMLElement;
   roomCopyPersonalLinkBtn: HTMLButtonElement;
   tapHint: HTMLElement;
   toastStack: HTMLElement;
@@ -155,20 +150,15 @@ export function getHudElements(): HudElements {
     locClock: byId("locClock"),
     locTh: byId("locTh"),
     locSubtitle: byId("locSubtitle"),
-    statusPopover: byId("statusPopover"),
-    closeStatusBtn: byId("closeStatusBtn"),
     statusPresetGrid: byId("statusPresetGrid"),
-    statusEmojiRow: byId("statusEmojiRow"),
     statusCustomInput: byId("statusCustomInput"),
     saveStatusBtn: byId("saveStatusBtn"),
     clearStatusBtn: byId("clearStatusBtn"),
-    profilePinDisplay: byId("profilePinDisplay"),
-    copyPinBtn: byId("copyPinBtn"),
-    copyPersonalLinkBtn: byId("copyPersonalLinkBtn"),
     profilePinInput: byId("profilePinInput"),
     applyPinBtn: byId("applyPinBtn"),
     roomProfilePin: byId("roomProfilePin"),
-    roomOpenStatusBtn: byId("roomOpenStatusBtn"),
+    togglePinEditBtn: byId("togglePinEditBtn"),
+    pinEditRow: byId("pinEditRow"),
     roomCopyPersonalLinkBtn: byId("roomCopyPersonalLinkBtn"),
     tapHint: byId("tapHint"),
     toastStack: byId("toastStack"),
@@ -380,7 +370,6 @@ export function syncSettingsUI(el: HudElements, settings: AppSettings): void {
 }
 
 export interface RoomUiHandlers {
-  onOpenStatusPicker?: () => void;
   onDeleteOfflineStatus?: (profileId: string) => void;
 }
 
@@ -484,15 +473,6 @@ export function syncRoomUI(el: HudElements, room: RoomState, handlers: RoomUiHan
         item.appendChild(timeEl);
       }
 
-      if (isSelf && handlers.onOpenStatusPicker) {
-        const editBtn = document.createElement("button");
-        editBtn.type = "button";
-        editBtn.className = "member-status-edit-btn";
-        editBtn.textContent = "เปลี่ยนสถานะ";
-        editBtn.addEventListener("click", handlers.onOpenStatusPicker);
-        item.appendChild(editBtn);
-      }
-
       el.memberList.appendChild(item);
     });
 
@@ -561,10 +541,9 @@ export interface LocalStatusValue {
   updatedAt: number;
 }
 
-export function buildStatusPopoverControls(
+export function buildStatusPresetChips(
   el: HudElements,
-  onSelectPreset: (emoji: string, text: string) => void,
-  onSelectEmoji: (emoji: string) => void
+  onSelectPreset: (emoji: string, text: string) => void
 ): void {
   el.statusPresetGrid.innerHTML = "";
   STATUS_PRESETS.forEach((preset) => {
@@ -577,38 +556,23 @@ export function buildStatusPopoverControls(
     btn.addEventListener("click", () => onSelectPreset(preset.emoji, preset.text));
     el.statusPresetGrid.appendChild(btn);
   });
-
-  el.statusEmojiRow.innerHTML = "";
-  STATUS_EMOJIS.forEach((emoji) => {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "status-emoji-btn";
-    btn.dataset.emoji = emoji;
-    btn.textContent = emoji;
-    btn.addEventListener("click", () => onSelectEmoji(emoji));
-    el.statusEmojiRow.appendChild(btn);
-  });
 }
 
-export function syncStatusPopoverActive(
+export function syncStatusControls(
   el: HudElements,
-  selectedEmoji: string,
   activeStatus: LocalStatusValue | null
 ): void {
-  el.statusEmojiRow.querySelectorAll<HTMLButtonElement>(".status-emoji-btn").forEach((btn) => {
-    btn.classList.toggle("active", btn.dataset.emoji === selectedEmoji);
-  });
   el.statusPresetGrid.querySelectorAll<HTMLButtonElement>(".status-preset-btn").forEach((btn) => {
     btn.classList.toggle(
       "active",
       Boolean(activeStatus?.text && btn.dataset.text === activeStatus.text)
     );
   });
+  el.clearStatusBtn.style.display = activeStatus?.text ? "inline-flex" : "none";
 }
 
 export function syncProfilePinUI(el: HudElements, pin: string): void {
-  el.profilePinDisplay.textContent = pin || "------";
-  el.roomProfilePin.textContent = pin || "------";
+  el.roomProfilePin.textContent = pin ? `PIN: ${pin}` : "PIN: ------";
 }
 
 function formatLanternTime(ts: number): string {
