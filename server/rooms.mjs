@@ -139,6 +139,7 @@ export function createRoomManager(options = {}) {
   const storagePath = options.storagePath ?? null;
   const store = options.store ?? null;
   const syncFromStoreIntervalMs = options.syncFromStoreIntervalMs ?? 0;
+  const requirePinForSpecialRoom = Boolean(options.requirePinForSpecialRoom);
   let hydrated = false;
   let lastHydratedAt = 0;
   let hydratePromise = null;
@@ -764,6 +765,14 @@ export function createRoomManager(options = {}) {
 
         let effectiveHasCustomName = hasCustomName;
         let effectiveName = msg.name;
+        if (special && requirePinForSpecialRoom && !pinMode) {
+          safeSend(ws, {
+            type: "error",
+            code: "PIN_REQUIRED",
+            message: "กรุณารีเฟรชหน้าเว็บแล้วป้อนรหัส PIN 4 หลัก"
+          });
+          return;
+        }
         if (special && pinMode) {
           const rawKey = String(profileKey ?? "").trim();
           if (!/^\d{4}$/.test(rawKey)) {
@@ -1381,7 +1390,12 @@ export function attachRoomServer(httpServer) {
   const wss = new WebSocketServer({ noServer: true });
   const storagePath = path.resolve(process.cwd(), "data", "rooms-state.json");
   const store = createSupabaseStore();
-  const manager = createRoomManager({ storagePath, store, syncFromStoreIntervalMs: 5_000 });
+  const manager = createRoomManager({
+    storagePath,
+    store,
+    syncFromStoreIntervalMs: 5_000,
+    requirePinForSpecialRoom: true
+  });
 
   const onUpgrade = (req, socket, head) => {
     try {

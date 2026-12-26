@@ -856,7 +856,11 @@ export class RoomClient {
         break;
       }
       case "error": {
-        if (msg.code === "ROOM_NOT_FOUND" || msg.code === "INVALID_CODE") {
+        if (
+          msg.code === "ROOM_NOT_FOUND" ||
+          msg.code === "INVALID_CODE" ||
+          msg.code === "PIN_REQUIRED"
+        ) {
           this.desiredRoom = null;
           this.isReconnectingJoin = false;
           this.reconnectAttempt = 0;

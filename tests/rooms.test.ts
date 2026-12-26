@@ -1257,4 +1257,63 @@ describe("Watch Together room manager", () => {
     expect(presenceIds).not.toContain("stale-offline-id");
     expect(presenceIds).toContain(registeredProfileId);
   });
+
+  it("rejects legacy special-room join_room without pinMode when requirePinForSpecialRoom is enabled", async () => {
+    const upsertedPresence: string[] = [];
+    const mockStore = {
+      async loadRoom() {
+        return { destinationId: "rayong", lanterns: [], statuses: [], presence: [] };
+      },
+      async saveDestination() {},
+      async insertLantern() {},
+      async upsertLanterns() {},
+      async deleteLantern() {},
+      async clearLanterns() {},
+      async upsertStatus() {},
+      async deleteStatus() {},
+      async upsertPresence(_code: string, p: { profileId: string }) {
+        upsertedPresence.push(p.profileId);
+      },
+      async deletePresence() {}
+    };
+
+    const manager = createRoomManager({
+      specialRoomCode: "PHARAN",
+      store: mockStore,
+      cleanupGraceMs: 0,
+      requirePinForSpecialRoom: true
+    });
+
+    const legacy = makeFakeSocket();
+    manager.handleMessage(legacy, JSON.stringify({
+      type: "join_room",
+      code: "PHARAN",
+      name: "M.Pharan",
+      clientId: "old-tab",
+      profileKey: "OLD6CH"
+    }));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(legacy.sent.at(-1)).toMatchObject({ type: "error", code: "PIN_REQUIRED" });
+    expect(manager.getRoom("PHARAN")?.members).toHaveLength(0);
+    expect(manager.getRoom("PHARAN")?.presence).toHaveLength(0);
+    expect(manager.getRoom("PHARAN")?.statuses).toHaveLength(0);
+    expect(upsertedPresence).toHaveLength(0);
+
+    const valid = makeFakeSocket();
+    manager.handleMessage(valid, JSON.stringify({
+      type: "join_room",
+      code: "PHARAN",
+      name: "M.Pharan",
+      clientId: "new-tab",
+      profileKey: "2526",
+      pinMode: "register"
+    }));
+    await new Promise((r) => setTimeout(r, 15));
+    expect(valid.sent.at(-1)).toMatchObject({
+      type: "room_joined",
+      code: "PHARAN",
+      resolvedName: "M.Pharan"
+    });
+    expect(upsertedPresence).toHaveLength(1);
+  });
 });
