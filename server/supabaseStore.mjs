@@ -261,6 +261,19 @@ export function createSupabaseStore(options = {}) {
       } catch (err) {
         console.warn("Supabase upsertPresence failed:", err instanceof Error ? err.message : err);
       }
+    },
+
+    async deletePresence(roomCode, profileId) {
+      const encodedRoom = encodeURIComponent(roomCode);
+      const encodedProfileId = encodeURIComponent(profileId);
+      try {
+        await request(`/sky_presence?room_code=eq.${encodedRoom}&profile_id=eq.${encodedProfileId}`, {
+          method: "DELETE",
+          headers: { Prefer: "return=minimal" }
+        });
+      } catch (err) {
+        console.warn("Supabase deletePresence failed:", err instanceof Error ? err.message : err);
+      }
     }
   };
 }

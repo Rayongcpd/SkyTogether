@@ -843,6 +843,8 @@ describe("Watch Together room manager", () => {
 
   it("tracks persistent lastSeenAt presence in special rooms and clears it in normal rooms", async () => {
     const upsertedPresence: Array<{ profileId: string; name: string; lastSeenAt: number }> = [];
+    const deletedStatuses: string[] = [];
+    const deletedPresence: string[] = [];
     const mockStore = {
       async loadRoom() {
         return {
@@ -864,9 +866,14 @@ describe("Watch Together room manager", () => {
       async deleteLantern() {},
       async clearLanterns() {},
       async upsertStatus() {},
-      async deleteStatus() {},
+      async deleteStatus(_code: string, profileId: string) {
+        deletedStatuses.push(profileId);
+      },
       async upsertPresence(_code: string, p: { profileId: string; name: string; lastSeenAt: number }) {
         upsertedPresence.push({ ...p });
+      },
+      async deletePresence(_code: string, profileId: string) {
+        deletedPresence.push(profileId);
       }
     };
 
@@ -928,11 +935,49 @@ describe("Watch Together room manager", () => {
       )
     ).toBe(true);
 
-    // Last member leaving special room still persists lastSeenAt
+    // Last member leaving special room passively still persists lastSeenAt
     const beforeLastClose = upsertedPresence.filter((p) => p.profileId === aliceJoin.profileId).length;
     manager.handleClose(alice);
     const afterLastClose = upsertedPresence.filter((p) => p.profileId === aliceJoin.profileId).length;
     expect(afterLastClose).toBe(beforeLastClose + 1);
+
+    // Explicit leave_room removes both presence and status from special room and notifies remaining members
+    const observer = makeFakeSocket();
+    const leaver = makeFakeSocket();
+    manager.handleMessage(observer, JSON.stringify({
+      type: "join_room",
+      code: "VIP999",
+      name: "ผู้สังเกต",
+      clientId: "obs-1",
+      profileKey: "OBSV99"
+    }));
+    manager.handleMessage(leaver, JSON.stringify({
+      type: "join_room",
+      code: "VIP999",
+      name: "คนออก",
+      clientId: "leaver-1",
+      profileKey: "LEAV99"
+    }));
+    const leaverProfileId = (leaver.sent.at(-1) as { profileId: string }).profileId;
+    manager.handleMessage(leaver, JSON.stringify({
+      type: "update_status",
+      emoji: "🌤️",
+      text: "ออกไปข้างนอกนะ"
+    }));
+    expect(manager.getRoom("VIP999")?.presence.some((p: { profileId: string }) => p.profileId === leaverProfileId)).toBe(true);
+    expect(manager.getRoom("VIP999")?.statuses.some((s: { profileId: string }) => s.profileId === leaverProfileId)).toBe(true);
+
+    manager.handleMessage(leaver, JSON.stringify({ type: "leave_room" }));
+    const observerAfterExplicitLeave = observer.sent.at(-1) as {
+      type: string;
+      presence: Array<{ profileId: string }>;
+      statuses: Array<{ profileId: string }>;
+    };
+    expect(observerAfterExplicitLeave.type).toBe("room_state");
+    expect(observerAfterExplicitLeave.presence.some((p) => p.profileId === leaverProfileId)).toBe(false);
+    expect(observerAfterExplicitLeave.statuses.some((s) => s.profileId === leaverProfileId)).toBe(false);
+    expect(deletedPresence).toContain(leaverProfileId);
+    expect(deletedStatuses).toContain(leaverProfileId);
 
     // Normal room clears presence on disconnect
     const normalManager = createRoomManager({ cleanupGraceMs: 0 });

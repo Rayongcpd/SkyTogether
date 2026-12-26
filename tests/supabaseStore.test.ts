@@ -269,6 +269,13 @@ describe("Supabase persistence store", () => {
       last_seen_at: "2026-12-26T08:00:00.000Z"
     });
 
+    await store.deletePresence("VIP999", "pid-1");
+    const delCall = calls.find((c) => c.init.method === "DELETE" && c.url.includes("/sky_presence"));
+    expect(delCall?.url).toBe(
+      "https://demo.supabase.co/rest/v1/sky_presence?room_code=eq.VIP999&profile_id=eq.pid-1"
+    );
+    expect((delCall?.init.headers as Record<string, string>)["Content-Type"]).toBeUndefined();
+
     // Missing table (404) on sky_presence must not break loadRoom
     const missingTableFetch = vi.fn(async (url: string) => {
       if (url.includes("/sky_rooms?")) {

@@ -436,7 +436,8 @@ export function createRoomManager(options = {}) {
     }
   }
 
-  function leaveCurrentRoom(ws) {
+  function leaveCurrentRoom(ws, options = {}) {
+    const { explicitLeave = false } = options;
     const meta = socketMeta.get(ws);
     if (!meta) return;
     socketMeta.delete(ws);
@@ -450,14 +451,22 @@ export function createRoomManager(options = {}) {
     room.updatedAt = Date.now();
 
     if (leaving?.profileId) {
-      if (isSpecialCode(room.code)) {
-        touchPresence(room, leaving.profileId, leaving.name, { persist: true });
-      } else {
-        const stillPresent = Array.from(room.members.values()).some((m) => m.profileId === leaving.profileId);
+      const stillPresent = Array.from(room.members.values()).some((m) => m.profileId === leaving.profileId);
+      if (explicitLeave) {
         if (!stillPresent) {
           room.statuses.delete(leaving.profileId);
           room.presence.delete(leaving.profileId);
+          if (isSpecialCode(room.code)) {
+            persistState();
+            store?.deleteStatus?.(room.code, leaving.profileId);
+            store?.deletePresence?.(room.code, leaving.profileId);
+          }
         }
+      } else if (isSpecialCode(room.code)) {
+        touchPresence(room, leaving.profileId, leaving.name, { persist: true });
+      } else if (!stillPresent) {
+        room.statuses.delete(leaving.profileId);
+        room.presence.delete(leaving.profileId);
       }
     }
 
@@ -715,7 +724,7 @@ export function createRoomManager(options = {}) {
     }
 
     if (msg.type === "leave_room") {
-      leaveCurrentRoom(ws);
+      leaveCurrentRoom(ws, { explicitLeave: true });
       safeSend(ws, { type: "room_left" });
       return;
     }
@@ -1139,7 +1148,7 @@ export function createRoomManager(options = {}) {
 
   return {
     handleMessage,
-    handleClose: leaveCurrentRoom,
+    handleClose: (ws) => leaveCurrentRoom(ws, { explicitLeave: false }),
     getRoomCount: () => rooms.size,
     getRoom: (code) => {
       const r = rooms.get(sanitizeCode(code));
