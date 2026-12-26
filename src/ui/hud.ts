@@ -11,7 +11,7 @@ import type {
 } from "../types";
 import { DESTINATIONS, getDestination } from "../config/destinations";
 import { PALETTES, SHAPES } from "../config/fireworks";
-import { STATUS_PRESETS, formatRelativeTimeTh } from "../config/statuses";
+import { STATUS_PRESETS, formatStatusTimestampTh } from "../config/statuses";
 import type { SenderActivityEntry } from "../engine/senderActivity";
 
 export interface HudElements {
@@ -402,6 +402,36 @@ export function syncSettingsUI(el: HudElements, settings: AppSettings): void {
   el.toggleSharkBuddy.classList.toggle("active", settings.sharkBuddy);
 }
 
+function createStatusTimeElement(updatedAt: number): HTMLTimeElement | null {
+  const formatted = formatStatusTimestampTh(updatedAt);
+  if (!formatted.primary) return null;
+
+  const timeEl = document.createElement("time");
+  timeEl.className = "member-status-time";
+  timeEl.dateTime = new Date(updatedAt).toISOString();
+  timeEl.title = formatted.full;
+
+  const clockEl = document.createElement("span");
+  clockEl.className = "member-status-clock";
+  clockEl.textContent = formatted.primary;
+  timeEl.appendChild(clockEl);
+
+  if (formatted.relative) {
+    const sepEl = document.createElement("span");
+    sepEl.className = "member-status-time-sep";
+    sepEl.setAttribute("aria-hidden", "true");
+    sepEl.textContent = "·";
+    timeEl.appendChild(sepEl);
+
+    const relEl = document.createElement("span");
+    relEl.className = "member-status-rel";
+    relEl.textContent = formatted.relative;
+    timeEl.appendChild(relEl);
+  }
+
+  return timeEl;
+}
+
 export function syncRoomUI(el: HudElements, room: RoomState): void {
   const inRoom = Boolean(room.code);
   const isConnecting = room.transport === "connecting";
@@ -498,6 +528,11 @@ export function syncRoomUI(el: HudElements, room: RoomState): void {
       }
 
       const st = m.status ?? (saved ? { emoji: saved.emoji, text: saved.text, updatedAt: saved.updatedAt } : null);
+      if (st?.updatedAt) {
+        const timeEl = createStatusTimeElement(st.updatedAt);
+        if (timeEl) top.appendChild(timeEl);
+      }
+
       const statusText = document.createElement("div");
       statusText.className = st?.text ? "member-status-text" : "member-status-text empty";
       statusText.textContent = st?.text ? `${st.emoji} ${st.text}` : "ยังไม่ได้ตั้งสถานะ";
@@ -507,13 +542,6 @@ export function syncRoomUI(el: HudElements, room: RoomState): void {
 
       item.appendChild(dot);
       item.appendChild(body);
-
-      if (st?.updatedAt) {
-        const timeEl = document.createElement("span");
-        timeEl.className = "member-status-time";
-        timeEl.textContent = formatRelativeTimeTh(st.updatedAt);
-        item.appendChild(timeEl);
-      }
 
       el.memberList.appendChild(item);
     });
@@ -538,6 +566,9 @@ export function syncRoomUI(el: HudElements, room: RoomState): void {
       nameEl.textContent = s.name;
       top.appendChild(nameEl);
 
+      const timeEl = createStatusTimeElement(s.updatedAt);
+      if (timeEl) top.appendChild(timeEl);
+
       const statusText = document.createElement("div");
       statusText.className = "member-status-text";
       statusText.textContent = `${s.emoji} ${s.text}`;
@@ -547,11 +578,6 @@ export function syncRoomUI(el: HudElements, room: RoomState): void {
 
       item.appendChild(dot);
       item.appendChild(body);
-
-      const timeEl = document.createElement("span");
-      timeEl.className = "member-status-time";
-      timeEl.textContent = formatRelativeTimeTh(s.updatedAt);
-      item.appendChild(timeEl);
 
       el.memberList.appendChild(item);
     });

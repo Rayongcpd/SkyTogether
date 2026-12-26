@@ -45,6 +45,35 @@ export function generateProfileKey(): string {
   return out;
 }
 
+export interface StatusTimestampDisplay {
+  primary: string;
+  relative: string | null;
+  full: string;
+}
+
+const TH_MONTHS_SHORT = [
+  "ม.ค.",
+  "ก.พ.",
+  "มี.ค.",
+  "เม.ย.",
+  "พ.ค.",
+  "มิ.ย.",
+  "ก.ค.",
+  "ส.ค.",
+  "ก.ย.",
+  "ต.ค.",
+  "พ.ย.",
+  "ธ.ค."
+];
+
+function pad2(n: number): string {
+  return String(n).padStart(2, "0");
+}
+
+function startOfLocalDay(d: Date): number {
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+}
+
 export function formatRelativeTimeTh(ts: number, now: number = Date.now()): string {
   const diffMs = Math.max(0, now - ts);
   const diffMin = Math.floor(diffMs / 60_000);
@@ -54,4 +83,40 @@ export function formatRelativeTimeTh(ts: number, now: number = Date.now()): stri
   if (diffHr < 24) return `${diffHr} ชม. ที่แล้ว`;
   const diffDay = Math.floor(diffHr / 24);
   return `${diffDay} วันที่แล้ว`;
+}
+
+export function formatStatusTimestampTh(
+  ts: number,
+  now: number = Date.now()
+): StatusTimestampDisplay {
+  if (!Number.isFinite(ts)) {
+    return { primary: "", relative: null, full: "" };
+  }
+  const date = new Date(ts);
+  const nowDate = new Date(now);
+  const hhmm = `${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
+  const full = `${date.getDate()} ${TH_MONTHS_SHORT[date.getMonth()]} ${date.getFullYear() + 543} เวลา ${hhmm}`;
+
+  const diffMs = Math.max(0, now - ts);
+  const diffMin = Math.floor(diffMs / 60_000);
+  const diffHr = Math.floor(diffMin / 60);
+  const dayDiff = Math.round((startOfLocalDay(nowDate) - startOfLocalDay(date)) / 86_400_000);
+
+  if (diffMin < 1) {
+    return { primary: hhmm, relative: "เมื่อสักครู่", full };
+  }
+  if (diffMin < 60) {
+    return { primary: hhmm, relative: `${diffMin} นาทีที่แล้ว`, full };
+  }
+  if (dayDiff === 0) {
+    return { primary: hhmm, relative: `${diffHr} ชม. ที่แล้ว`, full };
+  }
+  if (dayDiff === 1) {
+    return { primary: `เมื่อวาน ${hhmm}`, relative: null, full };
+  }
+  return {
+    primary: `${date.getDate()} ${TH_MONTHS_SHORT[date.getMonth()]} ${hhmm}`,
+    relative: null,
+    full
+  };
 }

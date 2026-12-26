@@ -2142,12 +2142,16 @@ input:focus-visible {
 
 .member-status-item {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 9px;
   padding: 10px 12px;
   border-radius: 14px;
   background: rgba(255, 255, 255, 0.04);
   border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.member-status-item .status-presence-dot {
+  margin-top: 7px;
 }
 
 .member-status-item.online {
@@ -2166,7 +2170,7 @@ input:focus-visible {
 .member-status-top {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   min-width: 0;
 }
 
@@ -2176,6 +2180,7 @@ input:focus-visible {
   line-height: 1.5;
   padding: 1px 0 2px;
   color: var(--text-main);
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -2207,10 +2212,38 @@ input:focus-visible {
 }
 
 .member-status-time {
-  font-size: 10px;
-  line-height: 1.5;
-  padding: 1px 0 2px;
-  color: rgba(200, 214, 236, 0.56);
+  margin-left: auto;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  font-size: 10.5px;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
   flex-shrink: 0;
   white-space: nowrap;
+}
+
+.member-status-clock {
+  color: rgba(226, 236, 252, 0.78);
+  font-weight: 500;
+}
+
+.member-status-time-sep {
+  color: rgba(200, 214, 236, 0.36);
+}
+
+.member-status-rel {
+  color: rgba(200, 214, 236, 0.56);
+}
+
+@media (max-width: 360px) {
+  .member-status-item {
+    padding: 9px 10px;
+    gap: 8px;
+  }
+
+  .member-status-time {
+    font-size: 10px;
+    gap: 3px;
+  }
 }
