@@ -12,7 +12,11 @@ import type {
 } from "../types";
 import { DESTINATIONS, getDestination } from "../config/destinations";
 import { PALETTES, SHAPES } from "../config/fireworks";
-import { STATUS_PRESETS, formatStatusTimestampTh } from "../config/statuses";
+import {
+  STATUS_PRESETS,
+  formatStatusClockShortTh,
+  formatStatusTimestampTh
+} from "../config/statuses";
 import type { SenderActivityEntry } from "../engine/senderActivity";
 
 export interface HudElements {
@@ -436,26 +440,52 @@ function createStatusTimeElement(
   return timeEl;
 }
 
-function createPresenceMetaElement(online: boolean, lastSeenAt?: number): HTMLElement | null {
+function createPresenceHeaderElement(online: boolean, lastSeenAt?: number): HTMLElement {
+  const pill = document.createElement("span");
   if (online) {
-    const meta = document.createElement("div");
-    meta.className = "member-presence-meta online";
-    meta.textContent = "ออนไลน์ตอนนี้";
-    return meta;
+    pill.className = "member-presence-pill online";
+    pill.textContent = "ออนไลน์";
+    return pill;
   }
-  if (!Number.isFinite(lastSeenAt)) return null;
-  const timeEl = createStatusTimeElement(lastSeenAt as number, "member-presence-time");
-  if (!timeEl) return null;
+  if (Number.isFinite(lastSeenAt)) {
+    const timeEl = createStatusTimeElement(lastSeenAt as number, "member-presence-time");
+    if (timeEl) {
+      pill.className = "member-presence-pill";
+      const label = document.createElement("span");
+      label.className = "member-presence-label";
+      label.textContent = "ล่าสุด";
+      pill.appendChild(label);
+      pill.appendChild(timeEl);
+      return pill;
+    }
+  }
+  pill.className = "member-presence-pill offline";
+  pill.textContent = "ออฟไลน์";
+  return pill;
+}
 
-  const meta = document.createElement("div");
-  meta.className = "member-presence-meta";
+function createStatusBubbleElement(emoji: string, text: string, updatedAt?: number): HTMLElement {
+  const bubble = document.createElement("div");
+  bubble.className = "member-status-bubble";
 
-  const label = document.createElement("span");
-  label.className = "member-presence-label";
-  label.textContent = "ออนไลน์ล่าสุด";
-  meta.appendChild(label);
-  meta.appendChild(timeEl);
-  return meta;
+  const statusText = document.createElement("div");
+  statusText.className = "member-status-text";
+  statusText.appendChild(document.createTextNode(`${emoji} ${text}`));
+
+  if (updatedAt) {
+    const formatted = formatStatusClockShortTh(updatedAt);
+    if (formatted.label) {
+      const timeEl = document.createElement("time");
+      timeEl.className = "member-status-inline-time";
+      timeEl.dateTime = new Date(updatedAt).toISOString();
+      timeEl.title = formatted.full;
+      timeEl.textContent = `(${formatted.label})`;
+      statusText.appendChild(timeEl);
+    }
+  }
+
+  bubble.appendChild(statusText);
+  return bubble;
 }
 
 export function syncRoomUI(el: HudElements, room: RoomState): void {
@@ -558,21 +588,16 @@ export function syncRoomUI(el: HudElements, room: RoomState): void {
       }
 
       const st = m.status ?? (saved ? { emoji: saved.emoji, text: saved.text, updatedAt: saved.updatedAt } : null);
-      if (st?.updatedAt) {
-        const timeEl = createStatusTimeElement(st.updatedAt);
-        if (timeEl) top.appendChild(timeEl);
-      }
-
-      const statusText = document.createElement("div");
-      statusText.className = st?.text ? "member-status-text" : "member-status-text empty";
-      statusText.textContent = st?.text ? `${st.emoji} ${st.text}` : "ยังไม่ได้ตั้งสถานะ";
+      top.appendChild(createPresenceHeaderElement(true));
 
       body.appendChild(top);
-      body.appendChild(statusText);
-
-      if (!isSelf) {
-        const presenceMeta = createPresenceMetaElement(true);
-        if (presenceMeta) body.appendChild(presenceMeta);
+      if (st?.text) {
+        body.appendChild(createStatusBubbleElement(st.emoji, st.text, st.updatedAt));
+      } else {
+        const statusText = document.createElement("div");
+        statusText.className = "member-status-text empty";
+        statusText.textContent = "ยังไม่ได้ตั้งสถานะ";
+        body.appendChild(statusText);
       }
 
       item.appendChild(dot);
@@ -635,22 +660,15 @@ export function syncRoomUI(el: HudElements, room: RoomState): void {
       nameEl.textContent = entry.name;
       top.appendChild(nameEl);
 
-      if (entry.status?.updatedAt) {
-        const timeEl = createStatusTimeElement(entry.status.updatedAt);
-        if (timeEl) top.appendChild(timeEl);
-      }
+      top.appendChild(createPresenceHeaderElement(false, entry.lastSeenAt));
 
       body.appendChild(top);
 
       if (entry.status?.text) {
-        const statusText = document.createElement("div");
-        statusText.className = "member-status-text";
-        statusText.textContent = `${entry.status.emoji} ${entry.status.text}`;
-        body.appendChild(statusText);
+        body.appendChild(
+          createStatusBubbleElement(entry.status.emoji, entry.status.text, entry.status.updatedAt)
+        );
       }
-
-      const presenceMeta = createPresenceMetaElement(false, entry.lastSeenAt);
-      if (presenceMeta) body.appendChild(presenceMeta);
 
       item.appendChild(dot);
       item.appendChild(body);

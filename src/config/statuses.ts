@@ -120,3 +120,28 @@ export function formatStatusTimestampTh(
     full
   };
 }
+
+export function formatStatusClockShortTh(
+  ts: number,
+  now: number = Date.now()
+): { label: string; full: string } {
+  if (!Number.isFinite(ts)) {
+    return { label: "", full: "" };
+  }
+  const date = new Date(ts);
+  const nowDate = new Date(now);
+  const hhmmDot = `${pad2(date.getHours())}.${pad2(date.getMinutes())}`;
+  const full = `ตั้งเมื่อ ${date.getDate()} ${TH_MONTHS_SHORT[date.getMonth()]} ${date.getFullYear() + 543} เวลา ${hhmmDot}`;
+  const dayDiff = Math.round((startOfLocalDay(nowDate) - startOfLocalDay(date)) / 86_400_000);
+
+  if (dayDiff === 0) {
+    return { label: hhmmDot, full };
+  }
+  if (dayDiff === 1) {
+    return { label: `เมื่อวาน ${hhmmDot}`, full };
+  }
+  return {
+    label: `${date.getDate()} ${TH_MONTHS_SHORT[date.getMonth()]} ${hhmmDot}`,
+    full
+  };
+}

@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { formatRelativeTimeTh, formatStatusTimestampTh } from "../src/config/statuses";
+import {
+  formatRelativeTimeTh,
+  formatStatusClockShortTh,
+  formatStatusTimestampTh
+} from "../src/config/statuses";
 
 const localMs = (year: number, monthIndex: number, day: number, hour: number, minute: number) =>
   new Date(year, monthIndex, day, hour, minute).getTime();
@@ -81,6 +85,37 @@ describe("formatStatusTimestampTh", () => {
     expect(formatStatusTimestampTh(Number.NaN, Date.now())).toEqual({
       primary: "",
       relative: null,
+      full: ""
+    });
+  });
+});
+
+describe("formatStatusClockShortTh", () => {
+  it("formats same-day, midnight, yesterday, older, and invalid timestamps", () => {
+    const now = localMs(2026, 11, 26, 15, 40);
+
+    expect(formatStatusClockShortTh(localMs(2026, 11, 26, 13, 30), now)).toEqual({
+      label: "13.30",
+      full: "ตั้งเมื่อ 26 ธ.ค. 2569 เวลา 13.30"
+    });
+
+    expect(formatStatusClockShortTh(localMs(2026, 11, 26, 0, 5), now)).toEqual({
+      label: "00.05",
+      full: "ตั้งเมื่อ 26 ธ.ค. 2569 เวลา 00.05"
+    });
+
+    expect(formatStatusClockShortTh(localMs(2026, 11, 25, 22, 15), now)).toEqual({
+      label: "เมื่อวาน 22.15",
+      full: "ตั้งเมื่อ 25 ธ.ค. 2569 เวลา 22.15"
+    });
+
+    expect(formatStatusClockShortTh(localMs(2026, 11, 24, 22, 15), now)).toEqual({
+      label: "24 ธ.ค. 22.15",
+      full: "ตั้งเมื่อ 24 ธ.ค. 2569 เวลา 22.15"
+    });
+
+    expect(formatStatusClockShortTh(Number.NaN, now)).toEqual({
+      label: "",
       full: ""
     });
   });
