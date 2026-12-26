@@ -690,7 +690,7 @@ export function createRoomManager(options = {}) {
       case "delete_status": {
         const targetId = String(msg.profileId ?? "").trim();
         if (!targetId) return;
-        if (targetId !== member.profileId && !special) return;
+        if (targetId !== member.profileId) return;
         room.statuses.delete(targetId);
         room.updatedAt = Date.now();
         if (special) {

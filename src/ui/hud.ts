@@ -369,11 +369,7 @@ export function syncSettingsUI(el: HudElements, settings: AppSettings): void {
   el.toggleSharkBuddy.classList.toggle("active", settings.sharkBuddy);
 }
 
-export interface RoomUiHandlers {
-  onDeleteOfflineStatus?: (profileId: string) => void;
-}
-
-export function syncRoomUI(el: HudElements, room: RoomState, handlers: RoomUiHandlers = {}): void {
+export function syncRoomUI(el: HudElements, room: RoomState): void {
   const inRoom = Boolean(room.code);
   const isConnecting = room.transport === "connecting";
   const isReconnecting = room.transport === "reconnecting";
@@ -510,17 +506,6 @@ export function syncRoomUI(el: HudElements, room: RoomState, handlers: RoomUiHan
       timeEl.className = "member-status-time";
       timeEl.textContent = formatRelativeTimeTh(s.updatedAt);
       item.appendChild(timeEl);
-
-      if (room.isSpecial && handlers.onDeleteOfflineStatus) {
-        const delBtn = document.createElement("button");
-        delBtn.type = "button";
-        delBtn.className = "saved-lantern-del";
-        delBtn.title = "ลบสถานะนี้";
-        delBtn.setAttribute("aria-label", "ลบสถานะนี้");
-        delBtn.textContent = "×";
-        delBtn.addEventListener("click", () => handlers.onDeleteOfflineStatus?.(s.profileId));
-        item.appendChild(delBtn);
-      }
 
       el.memberList.appendChild(item);
     });

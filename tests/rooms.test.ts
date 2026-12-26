@@ -778,11 +778,19 @@ describe("Watch Together room manager", () => {
       resolvedName: "มินเอง"
     });
 
-    // Clearing status deletes it from room and Supabase store
+    // Deleting another member's status is ignored even in a special room
+    const beforeOtherDelete = manager.getRoom("VIP999")?.statuses.length ?? 0;
     manager.handleMessage(tablet, JSON.stringify({
-      type: "update_status",
-      emoji: "🏠",
-      text: ""
+      type: "delete_status",
+      profileId: "existing-profile-check"
+    }));
+    expect(manager.getRoom("VIP999")?.statuses).toHaveLength(beforeOtherDelete);
+    expect(deleted).not.toContain("existing-profile-check");
+
+    // Deleting own status via delete_status succeeds and deletes from Supabase store
+    manager.handleMessage(tablet, JSON.stringify({
+      type: "delete_status",
+      profileId: phoneJoin.profileId
     }));
     expect(deleted).toContain(phoneJoin.profileId);
     expect(

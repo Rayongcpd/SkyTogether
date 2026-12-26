@@ -375,13 +375,6 @@ function saveProfileKeyLocal(key: string): void {
   syncProfilePinUI(el, key);
 }
 
-const roomUiHandlers = {
-  onDeleteOfflineStatus: (profileId: string) => {
-    roomClient.deleteStatus(profileId);
-    showToast(el, "ลบสถานะแล้ว");
-  }
-};
-
 function getActiveSelfStatus(): LocalStatusValue | null {
   const room = roomClient.getState();
   if (room.profileId) {
@@ -394,13 +387,13 @@ function getActiveSelfStatus(): LocalStatusValue | null {
 function refreshStatusViews(): void {
   const room = roomClient.getState();
   syncStatusControls(el, getActiveSelfStatus());
-  syncRoomUI(el, room, roomUiHandlers);
+  syncRoomUI(el, room);
 }
 
 const roomClient = new RoomClient(
   {
     onStateChange: (state) => {
-      syncRoomUI(el, state, roomUiHandlers);
+      syncRoomUI(el, state);
       if (state.code && state.code === prevRoomCode) {
         if (state.members.length > prevMemberCount) {
           sharkBuddy.reactToMemberChange("join");
@@ -611,7 +604,7 @@ function openRoomModal(): void {
   closeAllPopovers();
   syncProfilePinUI(el, roomClient.getProfileKey());
   syncStatusControls(el, getActiveSelfStatus());
-  syncRoomUI(el, roomClient.getState(), roomUiHandlers);
+  syncRoomUI(el, roomClient.getState());
   el.roomModal.classList.add("open");
 }
 
@@ -1190,7 +1183,7 @@ audio.setAmbienceEnabled(settings.ambience);
 // Keep live relative timestamps in the room modal updated every 30s
 window.setInterval(() => {
   if (el.roomModal.classList.contains("open")) {
-    syncRoomUI(el, roomClient.getState(), roomUiHandlers);
+    syncRoomUI(el, roomClient.getState());
   }
 }, 30_000);
 
