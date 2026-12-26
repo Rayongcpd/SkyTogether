@@ -3,6 +3,7 @@ import type {
   DestinationId,
   FireworkShape,
   LanternTint,
+  MemberPresence,
   MemberStatus,
   PaletteId,
   QualityLevel,
@@ -402,12 +403,15 @@ export function syncSettingsUI(el: HudElements, settings: AppSettings): void {
   el.toggleSharkBuddy.classList.toggle("active", settings.sharkBuddy);
 }
 
-function createStatusTimeElement(updatedAt: number): HTMLTimeElement | null {
+function createStatusTimeElement(
+  updatedAt: number,
+  className = "member-status-time"
+): HTMLTimeElement | null {
   const formatted = formatStatusTimestampTh(updatedAt);
   if (!formatted.primary) return null;
 
   const timeEl = document.createElement("time");
-  timeEl.className = "member-status-time";
+  timeEl.className = className;
   timeEl.dateTime = new Date(updatedAt).toISOString();
   timeEl.title = formatted.full;
 
@@ -430,6 +434,28 @@ function createStatusTimeElement(updatedAt: number): HTMLTimeElement | null {
   timeEl.appendChild(clockEl);
 
   return timeEl;
+}
+
+function createPresenceMetaElement(online: boolean, lastSeenAt?: number): HTMLElement | null {
+  if (online) {
+    const meta = document.createElement("div");
+    meta.className = "member-presence-meta online";
+    meta.textContent = "ออนไลน์ตอนนี้";
+    return meta;
+  }
+  if (!Number.isFinite(lastSeenAt)) return null;
+  const timeEl = createStatusTimeElement(lastSeenAt as number, "member-presence-time");
+  if (!timeEl) return null;
+
+  const meta = document.createElement("div");
+  meta.className = "member-presence-meta";
+
+  const label = document.createElement("span");
+  label.className = "member-presence-label";
+  label.textContent = "ออนไลน์ล่าสุด";
+  meta.appendChild(label);
+  meta.appendChild(timeEl);
+  return meta;
 }
 
 export function syncRoomUI(el: HudElements, room: RoomState): void {
@@ -494,6 +520,10 @@ export function syncRoomUI(el: HudElements, room: RoomState): void {
     for (const s of room.statuses) {
       statusByProfile.set(s.profileId, s);
     }
+    const presenceByProfile = new Map<string, MemberPresence>();
+    for (const p of room.presence ?? []) {
+      presenceByProfile.set(p.profileId, p);
+    }
 
     el.memberList.innerHTML = "";
     const renderedProfiles = new Set<string>();
@@ -540,15 +570,54 @@ export function syncRoomUI(el: HudElements, room: RoomState): void {
       body.appendChild(top);
       body.appendChild(statusText);
 
+      if (!isSelf) {
+        const presenceMeta = createPresenceMetaElement(true);
+        if (presenceMeta) body.appendChild(presenceMeta);
+      }
+
       item.appendChild(dot);
       item.appendChild(body);
 
       el.memberList.appendChild(item);
     });
 
-    // Offline members with persisted status in special rooms
-    room.statuses.forEach((s) => {
-      if (renderedProfiles.has(s.profileId) || s.online) return;
+    // Offline members merged from persisted statuses and presence in special rooms
+    const offlineMap = new Map<
+      string,
+      { profileId: string; name: string; status: MemberStatus | null; lastSeenAt?: number }
+    >();
+    for (const s of room.statuses) {
+      if (renderedProfiles.has(s.profileId) || s.online) continue;
+      offlineMap.set(s.profileId, {
+        profileId: s.profileId,
+        name: s.name,
+        status: s,
+        lastSeenAt: s.lastSeenAt ?? presenceByProfile.get(s.profileId)?.lastSeenAt
+      });
+    }
+    for (const p of room.presence ?? []) {
+      if (renderedProfiles.has(p.profileId) || p.online) continue;
+      const existing = offlineMap.get(p.profileId);
+      if (existing) {
+        existing.lastSeenAt = p.lastSeenAt;
+        if (p.name) existing.name = p.name;
+      } else {
+        offlineMap.set(p.profileId, {
+          profileId: p.profileId,
+          name: p.name,
+          status: null,
+          lastSeenAt: p.lastSeenAt
+        });
+      }
+    }
+
+    const offlineEntries = Array.from(offlineMap.values()).sort((a, b) => {
+      const aTime = Math.max(a.lastSeenAt ?? 0, a.status?.updatedAt ?? 0);
+      const bTime = Math.max(b.lastSeenAt ?? 0, b.status?.updatedAt ?? 0);
+      return bTime - aTime;
+    });
+
+    offlineEntries.forEach((entry) => {
       const item = document.createElement("div");
       item.className = "member-status-item";
 
@@ -563,18 +632,25 @@ export function syncRoomUI(el: HudElements, room: RoomState): void {
 
       const nameEl = document.createElement("span");
       nameEl.className = "member-status-name";
-      nameEl.textContent = s.name;
+      nameEl.textContent = entry.name;
       top.appendChild(nameEl);
 
-      const timeEl = createStatusTimeElement(s.updatedAt);
-      if (timeEl) top.appendChild(timeEl);
-
-      const statusText = document.createElement("div");
-      statusText.className = "member-status-text";
-      statusText.textContent = `${s.emoji} ${s.text}`;
+      if (entry.status?.updatedAt) {
+        const timeEl = createStatusTimeElement(entry.status.updatedAt);
+        if (timeEl) top.appendChild(timeEl);
+      }
 
       body.appendChild(top);
-      body.appendChild(statusText);
+
+      if (entry.status?.text) {
+        const statusText = document.createElement("div");
+        statusText.className = "member-status-text";
+        statusText.textContent = `${entry.status.emoji} ${entry.status.text}`;
+        body.appendChild(statusText);
+      }
+
+      const presenceMeta = createPresenceMetaElement(false, entry.lastSeenAt);
+      if (presenceMeta) body.appendChild(presenceMeta);
 
       item.appendChild(dot);
       item.appendChild(body);

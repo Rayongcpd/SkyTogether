@@ -840,4 +840,109 @@ describe("Watch Together room manager", () => {
     manager.handleClose(guest);
     expect(manager.getRoom(code)?.statuses).toHaveLength(0);
   });
+
+  it("tracks persistent lastSeenAt presence in special rooms and clears it in normal rooms", async () => {
+    const upsertedPresence: Array<{ profileId: string; name: string; lastSeenAt: number }> = [];
+    const mockStore = {
+      async loadRoom() {
+        return {
+          destinationId: "rayong",
+          lanterns: [],
+          statuses: [],
+          presence: [
+            {
+              profileId: "old-friend",
+              name: "บอล",
+              lastSeenAt: 1798000000000
+            }
+          ]
+        };
+      },
+      async saveDestination() {},
+      async insertLantern() {},
+      async upsertLanterns() {},
+      async deleteLantern() {},
+      async clearLanterns() {},
+      async upsertStatus() {},
+      async deleteStatus() {},
+      async upsertPresence(_code: string, p: { profileId: string; name: string; lastSeenAt: number }) {
+        upsertedPresence.push({ ...p });
+      }
+    };
+
+    const manager = createRoomManager({
+      specialRoomCode: "VIP999",
+      store: mockStore,
+      cleanupGraceMs: 0
+    });
+
+    const alice = makeFakeSocket();
+    manager.handleMessage(alice, JSON.stringify({
+      type: "join_room",
+      code: "VIP999",
+      name: "อลิซ",
+      clientId: "alice-1",
+      profileKey: "ALICE1"
+    }));
+    await new Promise((r) => setTimeout(r, 20));
+
+    const aliceJoin = alice.sent.at(-1) as {
+      profileId: string;
+      presence: Array<{ profileId: string; name: string; lastSeenAt: number; online: boolean }>;
+    };
+    expect(aliceJoin.presence.some((p) => p.profileId === "old-friend" && !p.online)).toBe(true);
+    expect(aliceJoin.presence.some((p) => p.profileId === aliceJoin.profileId && p.online)).toBe(true);
+
+    // Bob joins without setting any status, then disconnects -> Alice receives updated offline presence
+    const bob = makeFakeSocket();
+    manager.handleMessage(bob, JSON.stringify({
+      type: "join_room",
+      code: "VIP999",
+      name: "บ็อบ",
+      clientId: "bob-1",
+      profileKey: "BOB999"
+    }));
+    const bobJoin = bob.sent.at(-1) as { profileId: string };
+
+    // Wait briefly so disconnect lastSeenAt advances past join
+    await new Promise((r) => setTimeout(r, 10));
+    manager.handleClose(bob);
+
+    const aliceAfterLeave = alice.sent.at(-1) as {
+      type: string;
+      presence: Array<{ profileId: string; name: string; lastSeenAt: number; online: boolean }>;
+    };
+    expect(aliceAfterLeave.type).toBe("room_state");
+    const offlineBob = aliceAfterLeave.presence.find((p) => p.profileId === bobJoin.profileId);
+    expect(offlineBob).toMatchObject({ name: "บ็อบ", online: false });
+    expect(typeof offlineBob?.lastSeenAt).toBe("number");
+    expect(upsertedPresence.some((p) => p.profileId === bobJoin.profileId)).toBe(true);
+
+    // Normal member sets and deletes status -> presence remains tracked even after delete_status
+    manager.handleMessage(alice, JSON.stringify({ type: "update_status", emoji: "🏠", text: "ถึงบ้านแล้ว" }));
+    manager.handleMessage(alice, JSON.stringify({ type: "delete_status", profileId: aliceJoin.profileId }));
+    expect(manager.getRoom("VIP999")?.statuses).toHaveLength(0);
+    expect(
+      (manager.getRoom("VIP999")?.presence ?? []).some(
+        (p: { profileId: string }) => p.profileId === aliceJoin.profileId
+      )
+    ).toBe(true);
+
+    // Last member leaving special room still persists lastSeenAt
+    const beforeLastClose = upsertedPresence.filter((p) => p.profileId === aliceJoin.profileId).length;
+    manager.handleClose(alice);
+    const afterLastClose = upsertedPresence.filter((p) => p.profileId === aliceJoin.profileId).length;
+    expect(afterLastClose).toBe(beforeLastClose + 1);
+
+    // Normal room clears presence on disconnect
+    const normalManager = createRoomManager({ cleanupGraceMs: 0 });
+    const host = makeFakeSocket();
+    const guest = makeFakeSocket();
+    normalManager.handleMessage(host, JSON.stringify({ type: "create_room", name: "Host", profileKey: "HOST11" }));
+    const code = (host.sent.at(-1) as { code: string }).code;
+    normalManager.handleMessage(guest, JSON.stringify({ type: "join_room", code, name: "Guest", profileKey: "GUES11" }));
+    expect(normalManager.getRoom(code)?.presence).toHaveLength(2);
+    normalManager.handleClose(guest);
+    expect(normalManager.getRoom(code)?.presence).toHaveLength(1);
+  });
 });

@@ -157,6 +157,14 @@ export interface MemberStatus {
   text: string;
   updatedAt: number;
   online?: boolean;
+  lastSeenAt?: number;
+}
+
+export interface MemberPresence {
+  profileId: string;
+  name: string;
+  lastSeenAt: number;
+  online?: boolean;
 }
 
 export interface RoomMember {
@@ -172,6 +180,7 @@ export interface RoomState {
   profileId: string | null;
   members: RoomMember[];
   statuses: MemberStatus[];
+  presence: MemberPresence[];
   transport: "none" | "connecting" | "online" | "reconnecting" | "local-tabs";
   destinationId: DestinationId;
   isSpecial?: boolean;

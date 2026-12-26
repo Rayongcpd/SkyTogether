@@ -338,17 +338,34 @@ describe("RoomClient reliability", () => {
       destinationId: "rayong",
       members: [{ id: "m1", name: "มินเดิม", profileId: "pid-min" }],
       statuses: [{ profileId: "pid-min", name: "มินเดิม", emoji: "🏠", text: "ถึงบ้านแล้ว", updatedAt: 1000, online: true }],
+      presence: [
+        { profileId: "pid-min", name: "มินเดิม", lastSeenAt: 1500, online: true },
+        { profileId: "pid-ball", name: "บอล", lastSeenAt: 1200, online: false }
+      ],
       isSpecial: true,
       lanterns: []
     });
 
     expect(client.getState().profileId).toBe("pid-min");
     expect(client.getState().statuses).toHaveLength(1);
+    expect(client.getState().presence).toHaveLength(2);
     expect(profileEvents.at(-1)).toMatchObject({
       profileId: "pid-min",
       resolvedName: "มินเดิม",
       switched: false
     });
+
+    ws.serverMessage({
+      type: "room_state",
+      code: "VIP999",
+      destinationId: "rayong",
+      members: [{ id: "m1", name: "มินเดิม", profileId: "pid-min" }],
+      presence: [
+        { profileId: "pid-min", name: "มินเดิม", lastSeenAt: 1800, online: true },
+        { profileId: "pid-ball", name: "บอล", lastSeenAt: 1700, online: false }
+      ]
+    });
+    expect(client.getState().presence[1].lastSeenAt).toBe(1700);
 
     client.updateStatus("🌊", "ออกไปดูทะเล");
     expect(ws.sent.at(-1)).toMatchObject({

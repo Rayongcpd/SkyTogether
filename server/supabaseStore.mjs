@@ -100,7 +100,32 @@ export function createSupabaseStore(options = {}) {
           );
         }
 
-        return { destinationId, lanterns, statuses };
+        // Load presence independently so missing sky_presence table never breaks room/lanterns/statuses loading
+        let presence = [];
+        try {
+          const presenceRes = await request(
+            `/sky_presence?room_code=eq.${encodedRoom}&select=profile_id,display_name,last_seen_at&order=last_seen_at.desc&limit=50`
+          );
+          if (presenceRes.status !== 204) {
+            const presenceRows = await presenceRes.json();
+            if (Array.isArray(presenceRows)) {
+              presence = presenceRows
+                .map((row) => ({
+                  profileId: String(row.profile_id ?? "").trim(),
+                  name: String(row.display_name ?? "เพื่อน").trim() || "เพื่อน",
+                  lastSeenAt: row.last_seen_at ? Date.parse(row.last_seen_at) || Date.now() : Date.now()
+                }))
+                .filter((item) => item.profileId);
+            }
+          }
+        } catch (presenceErr) {
+          console.warn(
+            "Supabase loadPresence skipped:",
+            presenceErr instanceof Error ? presenceErr.message : presenceErr
+          );
+        }
+
+        return { destinationId, lanterns, statuses, presence };
       } catch (err) {
         console.warn("Supabase loadRoom failed:", err instanceof Error ? err.message : err);
         return null;
@@ -218,6 +243,23 @@ export function createSupabaseStore(options = {}) {
         });
       } catch (err) {
         console.warn("Supabase deleteStatus failed:", err instanceof Error ? err.message : err);
+      }
+    },
+
+    async upsertPresence(roomCode, presence) {
+      try {
+        await request("/sky_presence?on_conflict=room_code,profile_id", {
+          method: "POST",
+          headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
+          body: JSON.stringify({
+            room_code: roomCode,
+            profile_id: presence.profileId,
+            display_name: presence.name,
+            last_seen_at: new Date(presence.lastSeenAt).toISOString()
+          })
+        });
+      } catch (err) {
+        console.warn("Supabase upsertPresence failed:", err instanceof Error ? err.message : err);
       }
     }
   };

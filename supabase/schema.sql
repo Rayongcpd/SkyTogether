@@ -38,3 +38,16 @@ create index if not exists sky_statuses_room_updated_idx
   on public.sky_statuses (room_code, updated_at desc);
 
 alter table public.sky_statuses enable row level security;
+
+create table if not exists public.sky_presence (
+  room_code text not null,
+  profile_id text not null,
+  display_name text not null,
+  last_seen_at timestamptz not null default now(),
+  primary key (room_code, profile_id)
+);
+
+create index if not exists sky_presence_room_seen_idx
+  on public.sky_presence (room_code, last_seen_at desc);
+
+alter table public.sky_presence enable row level security;

@@ -2,6 +2,7 @@ import type {
   ChoreographyPreset,
   DestinationId,
   LanternTint,
+  MemberPresence,
   MemberStatus,
   RoomMember,
   RoomState,
@@ -166,6 +167,7 @@ export class RoomClient {
     profileId: null,
     members: [],
     statuses: [],
+    presence: [],
     transport: "none",
     destinationId: "rayong",
     isSpecial: false
@@ -252,7 +254,8 @@ export class RoomClient {
     this.cb.onStateChange({
       ...this.state,
       members: [...this.state.members],
-      statuses: [...this.state.statuses]
+      statuses: [...this.state.statuses],
+      presence: [...this.state.presence]
     });
   }
 
@@ -528,6 +531,7 @@ export class RoomClient {
       profileId: null,
       members: [],
       statuses: [],
+      presence: [],
       transport: "none",
       destinationId: this.lastDest,
       isSpecial: false
@@ -562,6 +566,7 @@ export class RoomClient {
 
         const profileId = typeof msg.profileId === "string" ? msg.profileId : null;
         const statuses = (Array.isArray(msg.statuses) ? msg.statuses : []) as MemberStatus[];
+        const presence = (Array.isArray(msg.presence) ? msg.presence : []) as MemberPresence[];
         const resolvedName = typeof msg.resolvedName === "string" ? msg.resolvedName : undefined;
         if (resolvedName && resolvedName !== this.displayName) {
           this.displayName = resolvedName;
@@ -573,6 +578,7 @@ export class RoomClient {
           profileId,
           members: (Array.isArray(msg.members) ? msg.members : []) as RoomMember[],
           statuses,
+          presence,
           transport: "online",
           destinationId: (msg.destinationId as DestinationId) ?? this.lastDest,
           isSpecial,
@@ -633,6 +639,9 @@ export class RoomClient {
         if (Array.isArray(msg.statuses)) {
           this.state.statuses = msg.statuses as MemberStatus[];
         }
+        if (Array.isArray(msg.presence)) {
+          this.state.presence = msg.presence as MemberPresence[];
+        }
         this.emitState();
         if (typeof msg.joinedName === "string") {
           this.cb.onToast(`${msg.joinedName} เข้ามาร่วมชมพลุด้วยกันแล้ว`);
@@ -646,6 +655,9 @@ export class RoomClient {
         this.state.statuses = statuses;
         if (Array.isArray(msg.members)) {
           this.state.members = msg.members as RoomMember[];
+        }
+        if (Array.isArray(msg.presence)) {
+          this.state.presence = msg.presence as MemberPresence[];
         }
         this.emitState();
         const rawUpdated = msg.updatedBy;
@@ -668,6 +680,9 @@ export class RoomClient {
         this.state.statuses = statuses;
         if (Array.isArray(msg.members)) {
           this.state.members = msg.members as RoomMember[];
+        }
+        if (Array.isArray(msg.presence)) {
+          this.state.presence = msg.presence as MemberPresence[];
         }
         this.emitState();
         if (profileId) {
@@ -825,6 +840,7 @@ export class RoomClient {
       profileId: memberId,
       members: [{ id: memberId, name, profileId: memberId }],
       statuses: [],
+      presence: [],
       transport: "local-tabs",
       destinationId,
       isSpecial: false
