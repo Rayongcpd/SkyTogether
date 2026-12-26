@@ -50,42 +50,23 @@
           <span id="watchTogetherLabel">ดูพร้อมเพื่อน</span>
         </button>
 
-        <button type="button" class="hud-btn" id="lanternBtn" title="ปล่อยโคมข้อความขึ้นท้องฟ้า (L)">
-          <svg viewBox="0 0 24 24"><path d="M12 2c3.5 0 6 3 6 7 0 3.5-2 6-3 7H9c-1-1-3-3.5-3-7 0-4 2.5-7 6-7z"/><path d="M9 16v2a3 3 0 0 0 6 0v-2"/><path d="M12 10v2"/></svg>
-          <span class="btn-label-sm-hide" id="lanternBtnLabel">โคมข้อความ</span>
-        </button>
+        <div class="hud-primary-row">
+          <button type="button" class="hud-btn hud-primary" id="lanternBtn" title="ปล่อยโคมข้อความขึ้นท้องฟ้า (L)">
+            <svg viewBox="0 0 24 24"><path d="M12 2c3.5 0 6 3 6 7 0 3.5-2 6-3 7H9c-1-1-3-3.5-3-7 0-4 2.5-7 6-7z"/><path d="M9 16v2a3 3 0 0 0 6 0v-2"/><path d="M12 10v2"/></svg>
+            <span class="btn-label-sm-hide" id="lanternBtnLabel">ปล่อยโคม</span>
+            <span class="hud-count-badge" id="lanternCountBadge" style="display:none;">0</span>
+          </button>
 
-        <button type="button" class="hud-btn" id="showStudioBtn" title="พลุตัวอักษรและชุดโชว์พิเศษ (T)">
-          <svg viewBox="0 0 24 24"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z"/></svg>
-          <span class="btn-label-sm-hide">พลุพิเศษ</span>
-        </button>
+          <button type="button" class="hud-btn hud-primary" id="whisperBtn" title="แชทกระซิบแบบลอยจางๆ (W)">
+            <svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+            <span class="btn-label-sm-hide">กระซิบ</span>
+          </button>
 
-        <button type="button" class="hud-btn" id="whisperBtn" title="แชทกระซิบแบบลอยจางๆ (W)">
-          <svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
-          <span class="btn-label-sm-hide">กระซิบ</span>
-        </button>
-
-        <button type="button" class="hud-btn" id="musicBtn" title="เพลง &amp; พลุตามจังหวะ (B)">
-          <svg viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
-          <span class="btn-label-sm-hide">ดนตรี</span>
-        </button>
-
-        <button type="button" class="hud-btn icon-only" id="snapshotBtn" title="ถ่ายภาพหน้าจอเป็น PNG (S)" aria-label="ถ่ายภาพหน้าจอ">
-          <svg viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
-        </button>
-
-        <button type="button" class="hud-btn icon-only" id="soundBtn" title="เปิด/ปิดเสียงพลุและบรรยากาศ (M)" aria-label="เปิดหรือปิดเสียง">
-          <svg id="soundIconOff" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>
-          <svg id="soundIconOn" style="display:none;" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
-        </button>
-
-        <button type="button" class="hud-btn icon-only" id="settingsBtn" title="ตั้งค่าภาพและเสียง" aria-label="ตั้งค่าภาพและเสียง">
-          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-        </button>
-
-        <button type="button" class="hud-btn icon-only" id="cinemaBtn" title="ซ่อนแถบควบคุม (H)" aria-label="ซ่อนแถบควบคุม">
-          <svg viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
-        </button>
+          <button type="button" class="hud-btn icon-only more-menu-btn" id="moreMenuBtn" title="เมนูเพิ่มเติม" aria-label="เมนูเพิ่มเติม" aria-haspopup="menu" aria-expanded="false">
+            <svg viewBox="0 0 24 24" class="more-dots-svg"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>
+            <span class="more-active-dot" id="moreActiveDot" aria-hidden="true"></span>
+          </button>
+        </div>
       </div>
     </header>
 
@@ -94,6 +75,56 @@
       <svg viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
       <span>แสดงเมนู</span>
     </button>
+
+    <!-- More Actions Overflow Menu -->
+    <div class="popover more-menu-popover" id="moreMenuPopover" role="menu" aria-label="เมนูเพิ่มเติม">
+      <div class="popover-title">
+        <span>เมนูเพิ่มเติม</span>
+        <button type="button" class="btn-ghost" id="closeMoreMenuBtn" style="padding:2px 8px;font-size:11px;">ปิด</button>
+      </div>
+      <div class="more-menu-list">
+        <button type="button" class="more-menu-item" id="showStudioBtn" role="menuitem" title="พลุตัวอักษรและชุดโชว์พิเศษ (T)">
+          <svg viewBox="0 0 24 24"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z"/></svg>
+          <span class="more-menu-label">พลุตัวอักษร &amp; ชุดโชว์</span>
+          <span class="more-menu-meta">›</span>
+        </button>
+
+        <button type="button" class="more-menu-item" id="musicBtn" role="menuitem" title="เพลง &amp; พลุตามจังหวะ (B)">
+          <svg viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+          <span class="more-menu-label">ดนตรี &amp; พลุตามจังหวะ</span>
+          <span class="more-menu-meta" id="musicMenuMeta">›</span>
+        </button>
+
+        <div class="more-menu-divider" role="separator"></div>
+
+        <button type="button" class="more-menu-item" id="soundBtn" role="menuitem" title="เปิด/ปิดเสียงพลุและบรรยากาศ (M)" aria-label="เปิดหรือปิดเสียง">
+          <svg id="soundIconOff" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>
+          <svg id="soundIconOn" style="display:none;" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+          <span class="more-menu-label">เสียงพลุและบรรยากาศ</span>
+          <span class="more-menu-badge" id="soundStatusBadge">ปิดอยู่</span>
+        </button>
+
+        <button type="button" class="more-menu-item" id="snapshotBtn" role="menuitem" title="ถ่ายภาพหน้าจอเป็น PNG (S)" aria-label="ถ่ายภาพหน้าจอ">
+          <svg viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+          <span class="more-menu-label">ถ่ายภาพหน้าจอ</span>
+          <span class="more-menu-meta">PNG</span>
+        </button>
+
+        <div class="more-menu-divider" role="separator"></div>
+
+        <button type="button" class="more-menu-item" id="settingsBtn" role="menuitem" title="ตั้งค่าภาพและเสียง" aria-label="ตั้งค่าภาพและเสียง">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          <span class="more-menu-label">ตั้งค่าภาพและเสียง</span>
+          <span class="more-menu-meta">›</span>
+        </button>
+
+        <button type="button" class="more-menu-item" id="cinemaBtn" role="menuitem" title="ซ่อนแถบควบคุม (H)" aria-label="ซ่อนแถบควบคุม">
+          <svg viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+          <span class="more-menu-label">ซ่อนเมนู (ชมเต็มจอ)</span>
+          <span class="more-menu-meta">H</span>
+        </button>
+      </div>
+    </div>
 
     <!-- Wish Lantern Popover -->
     <div class="popover" id="lanternPopover">

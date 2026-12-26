@@ -58,7 +58,14 @@ export interface HudElements {
   watchTogetherLabel: HTMLElement;
   lanternBtn: HTMLButtonElement;
   lanternBtnLabel: HTMLElement;
+  lanternCountBadge: HTMLElement;
   lanternPopover: HTMLElement;
+  moreMenuBtn: HTMLButtonElement;
+  moreMenuPopover: HTMLElement;
+  closeMoreMenuBtn: HTMLButtonElement;
+  moreActiveDot: HTMLElement;
+  soundStatusBadge: HTMLElement;
+  musicMenuMeta: HTMLElement;
   closeLanternBtn: HTMLButtonElement;
   lanternInput: HTMLInputElement;
   sendLanternBtn: HTMLButtonElement;
@@ -185,7 +192,14 @@ export function getHudElements(): HudElements {
     watchTogetherLabel: byId("watchTogetherLabel"),
     lanternBtn: byId("lanternBtn"),
     lanternBtnLabel: byId("lanternBtnLabel"),
+    lanternCountBadge: byId("lanternCountBadge"),
     lanternPopover: byId("lanternPopover"),
+    moreMenuBtn: byId("moreMenuBtn"),
+    moreMenuPopover: byId("moreMenuPopover"),
+    closeMoreMenuBtn: byId("closeMoreMenuBtn"),
+    moreActiveDot: byId("moreActiveDot"),
+    soundStatusBadge: byId("soundStatusBadge"),
+    musicMenuMeta: byId("musicMenuMeta"),
     closeLanternBtn: byId("closeLanternBtn"),
     lanternInput: byId("lanternInput"),
     sendLanternBtn: byId("sendLanternBtn"),
@@ -585,8 +599,9 @@ export function renderSavedLanterns(
 ): void {
   el.savedLanternsSection.style.display = isSpecial ? "flex" : "none";
   el.savedLanternsTitle.textContent = `โคมข้อความที่ฝากไว้ (${lanterns.length})`;
-  el.lanternBtnLabel.textContent =
-    isSpecial && lanterns.length > 0 ? `โคมข้อความ (${lanterns.length})` : "โคมข้อความ";
+  el.lanternBtnLabel.textContent = "ปล่อยโคม";
+  el.lanternCountBadge.textContent = String(lanterns.length);
+  el.lanternCountBadge.style.display = isSpecial && lanterns.length > 0 ? "inline-flex" : "none";
   el.clearLanternsBtn.style.display = isSpecial && lanterns.length > 0 ? "inline-flex" : "none";
 
   el.savedLanternsList.innerHTML = "";

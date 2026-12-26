@@ -620,6 +620,9 @@ function triggerGrandFinale(): void {
 }
 
 function closeAllPopovers(): void {
+  el.moreMenuPopover.classList.remove("open");
+  el.moreMenuBtn.classList.remove("active");
+  el.moreMenuBtn.setAttribute("aria-expanded", "false");
   el.lanternPopover.classList.remove("open");
   el.settingsPopover.classList.remove("open");
   el.showStudioPopover.classList.remove("open");
@@ -631,6 +634,15 @@ function closeAllPopovers(): void {
   el.fireworkPickerBtn.classList.remove("open");
   el.reactionPopover.classList.remove("open");
   el.reactionPickerBtn.classList.remove("open");
+}
+
+function syncMoreMenuIndicators(): void {
+  const playing = music.isPlaying();
+  el.soundStatusBadge.textContent = soundEnabled ? "เปิดอยู่" : "ปิดอยู่";
+  el.soundStatusBadge.classList.toggle("on", soundEnabled);
+  el.musicMenuMeta.textContent = playing ? "กำลังเล่น" : "›";
+  el.musicMenuMeta.classList.toggle("on", playing);
+  el.moreActiveDot.classList.toggle("visible", soundEnabled || playing);
 }
 
 function openRoomModal(): void {
@@ -778,6 +790,7 @@ function ensureSoundOnForMusic(): void {
     el.soundIconOff.style.display = "none";
     el.soundIconOn.style.display = "block";
     audio.setEnabled(true);
+    syncMoreMenuIndicators();
   }
 }
 
@@ -798,6 +811,7 @@ function syncMusicUI(): void {
   el.musicStatusLabel.textContent = playing ? `กำลังเล่น • ${trackLabels[track]}` : "หยุดอยู่";
   el.toggleBeatSync.classList.toggle("active", music.isBeatSyncEnabled());
   sharkBuddy.setMusicPlaying(playing);
+  syncMoreMenuIndicators();
 }
 
 const musicVizBars = Array.from(el.musicViz.querySelectorAll<HTMLElement>("span"));
@@ -809,10 +823,14 @@ function toggleSound(): void {
   el.soundIconOff.style.display = soundEnabled ? "none" : "block";
   el.soundIconOn.style.display = soundEnabled ? "block" : "none";
   audio.setEnabled(soundEnabled);
+  syncMoreMenuIndicators();
   showToast(el, soundEnabled ? "เปิดเสียงพลุและบรรยากาศแล้ว" : "ปิดเสียงแล้ว");
 }
 
 function captureSnapshot(): void {
+  el.moreMenuPopover.classList.remove("open");
+  el.moreMenuBtn.classList.remove("active");
+  el.moreMenuBtn.setAttribute("aria-expanded", "false");
   const dest = getDestination(currentDestId);
   const out = document.createElement("canvas");
   out.width = Math.floor(width * dpr);
@@ -1209,6 +1227,7 @@ el.profilePinInput.addEventListener("keydown", (e) => {
 
 syncDockActiveStates(el, currentDestId, selectedShape, selectedPalette);
 syncSettingsUI(el, settings);
+syncMoreMenuIndicators();
 updateLocationHeader(el, currentDestId);
 audio.setAmbientKind(getDestination(currentDestId).water.ambientSound);
 audio.setAmbienceEnabled(settings.ambience);
@@ -1253,8 +1272,9 @@ function handleCanvasPointerDown(e: PointerEvent): void {
   const x = e.clientX - rect.left;
   const rawY = e.clientY - rect.top;
 
-  // Close open dock trays cleanly when clicking on the sky/water
+  // Close open dock trays or overflow menu cleanly when clicking on the sky/water
   if (
+    el.moreMenuPopover.classList.contains("open") ||
     el.destPopover.classList.contains("open") ||
     el.fireworkPopover.classList.contains("open") ||
     el.reactionPopover.classList.contains("open")
@@ -1320,6 +1340,23 @@ el.cinemaBtn.addEventListener("click", () => {
 
 el.cinemaRestoreBtn.addEventListener("click", () => {
   el.stage.classList.remove("cinema-hidden");
+});
+
+el.moreMenuBtn.addEventListener("click", () => {
+  const willOpen = !el.moreMenuPopover.classList.contains("open");
+  closeAllPopovers();
+  if (willOpen) {
+    syncMoreMenuIndicators();
+    el.moreMenuPopover.classList.add("open");
+    el.moreMenuBtn.classList.add("active");
+    el.moreMenuBtn.setAttribute("aria-expanded", "true");
+  }
+});
+
+el.closeMoreMenuBtn.addEventListener("click", () => {
+  el.moreMenuPopover.classList.remove("open");
+  el.moreMenuBtn.classList.remove("active");
+  el.moreMenuBtn.setAttribute("aria-expanded", "false");
 });
 
 el.lanternBtn.addEventListener("click", () => {
