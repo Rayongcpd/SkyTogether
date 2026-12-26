@@ -12,7 +12,13 @@ import type {
 } from "./types";
 import { DESTINATIONS, getDestination } from "./config/destinations";
 import { resolvePalette, SOLID_PALETTES } from "./config/fireworks";
-import { generateProfileKey, parseCustomStatusInput, sanitizeProfileKey } from "./config/statuses";
+import {
+  hasConfirmedIdentity,
+  isValidNickname,
+  isValidPin,
+  parseCustomStatusInput,
+  sanitizePin
+} from "./config/statuses";
 import { clamp, pick, rand } from "./engine/noise";
 import { AudioEngine } from "./engine/audioEngine";
 import { MusicEngine } from "./engine/musicEngine";
@@ -276,6 +282,7 @@ if (typeof ResizeObserver !== "undefined") {
 // ============================================================================
 const NICKNAME_KEY = "skytogether-nickname";
 const PROFILE_KEY_STORAGE = "skytogether-profile-key";
+const IDENTITY_CONFIRMED_STORAGE = "skytogether-identity-confirmed-v1";
 const MY_STATUS_STORAGE = "skytogether-my-status";
 
 let hasShownInitialLanternToast = false;
@@ -296,17 +303,19 @@ function refreshLauncherActivityUI(): void {
   }
 }
 let hasCustomName = false;
+let identityConfirmed = false;
+let pendingRoomCode: string | null = null;
 let myLocalStatus: LocalStatusValue | null = null;
 let initialProfileKey = "";
 let ingestedMeParam = false;
 
+let savedNick: string | null = null;
+let storedKey: string | null = null;
+let confirmedFlag: string | null = null;
 try {
-  const savedNick = localStorage.getItem(NICKNAME_KEY);
-  if (savedNick && savedNick.trim()) {
-    hasCustomName = true;
-    el.displayNameInput.value = savedNick;
-    el.activeNameInput.value = savedNick;
-  }
+  savedNick = localStorage.getItem(NICKNAME_KEY);
+  storedKey = localStorage.getItem(PROFILE_KEY_STORAGE);
+  confirmedFlag = localStorage.getItem(IDENTITY_CONFIRMED_STORAGE);
 } catch {
   // Ignore
 }
@@ -332,8 +341,8 @@ try {
   const bootUrl = new URL(window.location.href);
   const rawMe = bootUrl.searchParams.get("me");
   if (rawMe) {
-    const cleanMe = sanitizeProfileKey(rawMe);
-    if (cleanMe.length >= 4) {
+    if (isValidPin(rawMe)) {
+      const cleanMe = sanitizePin(rawMe);
       initialProfileKey = cleanMe;
       ingestedMeParam = true;
       try {
@@ -349,24 +358,28 @@ try {
   // Ignore URL parsing issues
 }
 
-if (!initialProfileKey) {
-  try {
-    const storedKey = localStorage.getItem(PROFILE_KEY_STORAGE);
-    const cleanStored = storedKey ? sanitizeProfileKey(storedKey) : "";
-    if (cleanStored.length >= 4) {
-      initialProfileKey = cleanStored;
-    }
-  } catch {
-    // Ignore
+if (hasConfirmedIdentity({ nickname: savedNick, pin: storedKey, confirmed: confirmedFlag })) {
+  const cleanNick = savedNick!.trim().slice(0, 16);
+  const cleanPin = initialProfileKey || sanitizePin(storedKey!);
+  identityConfirmed = true;
+  hasCustomName = true;
+  initialProfileKey = cleanPin;
+  el.displayNameInput.value = cleanNick;
+  el.activeNameInput.value = cleanNick;
+  el.identityNameInput.value = cleanNick;
+  el.setupPinInput.value = cleanPin;
+  el.identityPinInput.value = cleanPin;
+} else {
+  const trimmedNick = savedNick ? savedNick.trim().slice(0, 16) : "";
+  if (trimmedNick && trimmedNick !== "เพื่อน") {
+    hasCustomName = true;
+    el.displayNameInput.value = trimmedNick;
+    el.activeNameInput.value = trimmedNick;
+    el.identityNameInput.value = trimmedNick;
   }
-}
-
-if (!initialProfileKey) {
-  initialProfileKey = generateProfileKey();
-  try {
-    localStorage.setItem(PROFILE_KEY_STORAGE, initialProfileKey);
-  } catch {
-    // Ignore
+  if (ingestedMeParam && initialProfileKey) {
+    el.setupPinInput.value = initialProfileKey;
+    el.identityPinInput.value = initialProfileKey;
   }
 }
 
@@ -389,7 +402,72 @@ function saveProfileKeyLocal(key: string): void {
   } catch {
     // Ignore
   }
+  el.setupPinInput.value = key;
+  el.identityPinInput.value = key;
   syncProfilePinUI(el, key);
+}
+
+function confirmIdentity(
+  rawName: string,
+  rawPin: string
+): { ok: true; name: string; pin: string } | { ok: false; error: string; focus: "name" | "pin" } {
+  const name = rawName.trim().slice(0, 16);
+  const pin = sanitizePin(rawPin);
+  if (!isValidNickname(name)) {
+    return { ok: false, error: "กรุณากรอกชื่อเล่นของคุณ", focus: "name" };
+  }
+  if (!isValidPin(rawPin)) {
+    return {
+      ok: false,
+      error: "กรุณากำหนด PIN ให้ครบ 4 ตัว (ตัวเลข 0-9 หรือ A-Z)",
+      focus: "pin"
+    };
+  }
+  try {
+    localStorage.setItem(NICKNAME_KEY, name);
+    localStorage.setItem(PROFILE_KEY_STORAGE, pin);
+    localStorage.setItem(IDENTITY_CONFIRMED_STORAGE, "1");
+  } catch {
+    // Ignore
+  }
+  identityConfirmed = true;
+  hasCustomName = true;
+  el.displayNameInput.value = name;
+  el.activeNameInput.value = name;
+  el.identityNameInput.value = name;
+  el.setupPinInput.value = pin;
+  el.identityPinInput.value = pin;
+  syncProfilePinUI(el, pin);
+  roomClient.setProfileKey(pin);
+  return { ok: true, name, pin };
+}
+
+function openIdentityModal(targetRoomCode: string | null): void {
+  pendingRoomCode = targetRoomCode;
+  if (targetRoomCode) {
+    el.identityModalTitle.textContent = `ยืนยันตัวตนเพื่อเข้าห้อง ${targetRoomCode}`;
+    el.identityRoomPill.textContent = `ห้อง ${targetRoomCode}`;
+    el.identityRoomPill.style.display = "inline-flex";
+    el.identityModalSub.textContent =
+      "กรุณาตั้งชื่อเล่นและกำหนด PIN 4 ตัวก่อนเข้าห้อง หลังจากนี้ระบบจะยึด PIN เป็นหลัก หากเปิดผ่านแอปอื่นหรือเปลี่ยนเครื่องให้กรอก PIN เดิมเพื่อไม่ให้ชื่อซ้ำ";
+    el.identityConfirmBtn.textContent = "ยืนยันและเข้าห้อง";
+  } else {
+    el.identityModalTitle.textContent = "ตั้งชื่อและกำหนด PIN 4 ตัว";
+    el.identityRoomPill.style.display = "none";
+    el.identityModalSub.textContent =
+      "กรุณาตั้งชื่อเล่นและกำหนด PIN 4 ตัวเพื่อยืนยันตัวตน หลังจากนี้ระบบจะยึด PIN เป็นหลัก หากเปิดผ่านแอปอื่นหรือเปลี่ยนเครื่องให้กรอก PIN เดิมเพื่อไม่ให้ชื่อซ้ำ";
+    el.identityConfirmBtn.textContent = "ยืนยันตัวตน";
+  }
+  el.identityErrorMsg.textContent = "";
+  el.identityErrorMsg.style.display = "none";
+  el.identityModal.classList.add("open");
+  window.setTimeout(() => {
+    if (!el.identityNameInput.value.trim()) {
+      el.identityNameInput.focus();
+    } else {
+      el.identityPinInput.focus();
+    }
+  }, 40);
 }
 
 function getActiveSelfStatus(): LocalStatusValue | null {
@@ -473,6 +551,7 @@ const roomClient = new RoomClient(
       if (resolvedName && (!hasCustomName || switched)) {
         el.displayNameInput.value = resolvedName;
         el.activeNameInput.value = resolvedName;
+        el.identityNameInput.value = resolvedName;
         hasCustomName = true;
         try {
           localStorage.setItem(NICKNAME_KEY, resolvedName);
@@ -483,8 +562,18 @@ const roomClient = new RoomClient(
       const existing = roomClient.getState().statuses.find((s) => s.profileId === profileId);
       if (existing) {
         saveMyLocalStatus({ emoji: existing.emoji, text: existing.text, updatedAt: existing.updatedAt });
-      } else if (!switched && myLocalStatus?.text) {
+      } else if (switched) {
+        saveMyLocalStatus(null);
+      } else if (myLocalStatus?.text) {
         roomClient.updateStatus(myLocalStatus.emoji, myLocalStatus.text);
+      }
+      const activePin = roomClient.getProfileKey();
+      if (!identityConfirmed) {
+        if (resolvedName && resolvedName !== "เพื่อน" && isValidPin(activePin)) {
+          confirmIdentity(resolvedName, activePin);
+        } else {
+          openIdentityModal(null);
+        }
       }
       refreshStatusViews();
     },
@@ -1240,16 +1329,88 @@ el.togglePinEditBtn.addEventListener("click", () => {
   if (!isOpen) el.profilePinInput.focus();
 });
 
-function handleApplyProfilePin(): void {
-  const raw = el.profilePinInput.value;
-  const clean = sanitizeProfileKey(raw);
-  if (clean.length < 4) {
-    showToast(el, "กรุณากรอก PIN ตัวอักษรหรือตัวเลขอย่างน้อย 4 ตัว");
+function bindPinInputNormalizer(input: HTMLInputElement): void {
+  input.addEventListener("input", () => {
+    const clean = sanitizePin(input.value);
+    if (input.value !== clean) {
+      input.value = clean;
+    }
+  });
+}
+
+bindPinInputNormalizer(el.identityPinInput);
+bindPinInputNormalizer(el.setupPinInput);
+bindPinInputNormalizer(el.profilePinInput);
+
+function handleConfirmIdentityModal(): void {
+  const res = confirmIdentity(el.identityNameInput.value, el.identityPinInput.value);
+  if (!res.ok) {
+    el.identityErrorMsg.textContent = res.error;
+    el.identityErrorMsg.style.display = "block";
+    if (res.focus === "name") {
+      el.identityNameInput.focus();
+    } else {
+      el.identityPinInput.focus();
+    }
     return;
   }
+  el.identityErrorMsg.style.display = "none";
+  el.identityModal.classList.remove("open");
+  showToast(el, `ยืนยันตัวตน "${res.name}" (PIN ${res.pin}) แล้ว ✨`);
+  if (pendingRoomCode) {
+    const code = pendingRoomCode;
+    pendingRoomCode = null;
+    void roomClient.joinRoom(code, res.name, currentDestId, true);
+  } else if (roomClient.getState().code) {
+    roomClient.updateName(res.name);
+  }
+}
+
+el.identityConfirmBtn.addEventListener("click", handleConfirmIdentityModal);
+el.identityNameInput.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") {
+    if (!isValidPin(el.identityPinInput.value)) {
+      el.identityPinInput.focus();
+    } else {
+      handleConfirmIdentityModal();
+    }
+  }
+});
+el.identityPinInput.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") handleConfirmIdentityModal();
+});
+
+function closeIdentityModalLater(): void {
+  if (pendingRoomCode) {
+    el.joinCodeInput.value = pendingRoomCode;
+  }
+  el.identityModal.classList.remove("open");
+}
+
+el.identityLaterBtn.addEventListener("click", closeIdentityModalLater);
+el.identityModal.addEventListener("click", (e) => {
+  if (e.target === el.identityModal) closeIdentityModalLater();
+});
+
+function handleApplyProfilePin(): void {
+  const raw = el.profilePinInput.value;
+  if (!isValidPin(raw)) {
+    showToast(el, "กรุณากรอก PIN ให้ครบ 4 ตัว (ตัวเลข 0-9 หรือ A-Z)");
+    el.profilePinInput.focus();
+    return;
+  }
+  const clean = sanitizePin(raw);
   saveProfileKeyLocal(clean);
+  if (isValidNickname(el.activeNameInput.value || el.displayNameInput.value)) {
+    try {
+      localStorage.setItem(IDENTITY_CONFIRMED_STORAGE, "1");
+    } catch {
+      // Ignore
+    }
+    identityConfirmed = true;
+  }
   if (roomClient.getState().code) {
-    roomClient.switchProfile(clean, hasCustomName);
+    roomClient.switchProfile(clean, false);
   } else {
     roomClient.setProfileKey(clean);
   }
@@ -1691,13 +1852,31 @@ function persistNickname(raw: string): string {
 }
 
 el.createRoomConfirmBtn.addEventListener("click", () => {
-  const name = persistNickname(el.displayNameInput.value);
-  void roomClient.createRoom(name, currentDestId, hasCustomName);
+  const res = confirmIdentity(el.displayNameInput.value, el.setupPinInput.value);
+  if (!res.ok) {
+    showToast(el, res.error);
+    if (res.focus === "name") {
+      el.displayNameInput.focus();
+    } else {
+      el.setupPinInput.focus();
+    }
+    return;
+  }
+  void roomClient.createRoom(res.name, currentDestId, true);
 });
 
 function handleJoinRoom(): void {
-  const name = persistNickname(el.displayNameInput.value);
-  void roomClient.joinRoom(el.joinCodeInput.value, name, currentDestId, hasCustomName);
+  const res = confirmIdentity(el.displayNameInput.value, el.setupPinInput.value);
+  if (!res.ok) {
+    showToast(el, res.error);
+    if (res.focus === "name") {
+      el.displayNameInput.focus();
+    } else {
+      el.setupPinInput.focus();
+    }
+    return;
+  }
+  void roomClient.joinRoom(el.joinCodeInput.value, res.name, currentDestId, true);
 }
 
 el.joinRoomConfirmBtn.addEventListener("click", handleJoinRoom);
@@ -1706,7 +1885,13 @@ el.joinCodeInput.addEventListener("keydown", (e) => {
 });
 
 function handleSaveNickname(): void {
-  const clean = persistNickname(el.activeNameInput.value);
+  const trimmed = el.activeNameInput.value.trim();
+  if (!isValidNickname(trimmed)) {
+    showToast(el, "กรุณากรอกชื่อเล่นก่อนบันทึก");
+    el.activeNameInput.focus();
+    return;
+  }
+  const clean = persistNickname(trimmed);
   roomClient.updateName(clean);
   refreshStatusViews();
   showToast(el, `บันทึกชื่อ "${clean}" แล้ว`);
@@ -1750,6 +1935,9 @@ window.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
       closeAllPopovers();
       el.roomModal.classList.remove("open");
+      if (el.identityModal.classList.contains("open")) {
+        closeIdentityModalLater();
+      }
     }
     return;
   }
@@ -1823,6 +2011,9 @@ window.addEventListener("keydown", (e) => {
     case "escape":
       closeAllPopovers();
       el.roomModal.classList.remove("open");
+      if (el.identityModal.classList.contains("open")) {
+        closeIdentityModalLater();
+      }
       break;
   }
 });
@@ -1839,7 +2030,16 @@ if (ingestedMeParam) {
   showToast(el, `โหลดตัวตนข้ามเครื่อง (PIN ${initialProfileKey}) แล้ว ✨`);
 }
 if (roomParam && roomParam.length >= 4) {
-  void roomClient.joinRoom(roomParam, getMyName(), currentDestId, hasCustomName);
+  if (identityConfirmed) {
+    void roomClient.joinRoom(roomParam, getMyName(), currentDestId, true);
+  } else if (ingestedMeParam && isValidPin(initialProfileKey)) {
+    void roomClient.joinRoom(roomParam, getMyName(), currentDestId, hasCustomName);
+  } else {
+    el.joinCodeInput.value = roomParam;
+    openIdentityModal(roomParam);
+  }
+} else if (!identityConfirmed) {
+  openIdentityModal(null);
 }
 
 // Welcoming opening golden willow firework

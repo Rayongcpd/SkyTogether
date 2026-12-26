@@ -182,8 +182,12 @@ export class RoomClient {
     this.cb = cb;
     this.options = options;
     this.clientId = makeClientId();
-    const initialKey = options.profileKey ? sanitizeProfileKey(options.profileKey) : "";
-    this.profileKey = initialKey.length >= 4 ? initialKey : generateProfileKey();
+    if (options.profileKey === undefined) {
+      this.profileKey = generateProfileKey();
+    } else {
+      const initialKey = sanitizeProfileKey(options.profileKey);
+      this.profileKey = initialKey.length >= 4 ? initialKey : "";
+    }
 
     this.handleVisibilityChange = () => {
       if (typeof document !== "undefined" && document.hidden) return;
@@ -986,6 +990,10 @@ export class RoomClient {
   }
 
   async createRoom(name: string, destinationId: DestinationId, hasCustomName = true): Promise<void> {
+    if (this.profileKey.length < 4) {
+      this.cb.onToast("กรุณากำหนด PIN 4 ตัวก่อนเข้าห้อง");
+      return;
+    }
     this.displayName = name.trim() || "เพื่อน";
     this.hasCustomName = hasCustomName;
     this.lastDest = destinationId;
@@ -1033,6 +1041,10 @@ export class RoomClient {
   }
 
   async joinRoom(code: string, name: string, destinationId: DestinationId, hasCustomName = true): Promise<void> {
+    if (this.profileKey.length < 4) {
+      this.cb.onToast("กรุณากำหนด PIN 4 ตัวก่อนเข้าห้อง");
+      return;
+    }
     const cleanCode = sanitizeCode(code);
     if (cleanCode.length < 4) {
       this.cb.onToast("กรุณากรอกรหัสห้องให้ถูกต้อง");

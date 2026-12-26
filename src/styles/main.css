@@ -2134,9 +2134,11 @@ input:focus-visible {
 .member-list.member-status-list {
   display: flex;
   flex-direction: column;
+  flex-wrap: nowrap;
   gap: 8px;
   max-height: 280px;
   overflow-y: auto;
+  overflow-x: hidden;
   padding: 2px 0;
 }
 
@@ -2300,4 +2302,47 @@ input:focus-visible {
   .member-status-bubble {
     padding: 5px 8px;
   }
+}
+
+/* Identity Confirmation Modal (Name + 4-char PIN) */
+.identity-modal-card {
+  gap: 12px;
+}
+
+.identity-room-pill {
+  font-family: var(--mono-font);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: #ffe29e;
+  background: rgba(255, 208, 120, 0.14);
+  border: 1px solid rgba(255, 208, 120, 0.34);
+  padding: 3px 9px;
+  border-radius: 999px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.pin-4-input {
+  text-transform: uppercase;
+  letter-spacing: 0.24em;
+  font-family: var(--mono-font);
+  font-weight: 600;
+}
+
+.identity-error-msg {
+  margin: 0;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: rgba(255, 118, 146, 0.12);
+  border: 1px solid rgba(255, 118, 146, 0.30);
+  color: #ff9cb0;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.identity-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }

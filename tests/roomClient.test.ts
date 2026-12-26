@@ -407,4 +407,59 @@ describe("RoomClient reliability", () => {
 
     client.dispose();
   });
+
+  it("blocks createRoom and joinRoom when explicitly initialized with empty profileKey until a valid PIN is set", async () => {
+    const sockets: FakeWebSocket[] = [];
+    const toasts: string[] = [];
+    class TrackingFakeWebSocket extends FakeWebSocket {
+      constructor(url: string) {
+        super(url);
+        sockets.push(this);
+      }
+    }
+
+    const client = new RoomClient(
+      {
+        onStateChange: () => {},
+        onFirework: () => {},
+        onFinale: () => {},
+        onAutoShow: () => {},
+        onCountdown: () => {},
+        onTextFirework: () => {},
+        onChoreography: () => {},
+        onLantern: () => {},
+        onLanternsUpdated: () => {},
+        onDestination: () => {},
+        onReaction: () => {},
+        onWhisper: () => {},
+        onToast: (msg) => toasts.push(msg)
+      },
+      {
+        WebSocketImpl: TrackingFakeWebSocket as unknown as typeof WebSocket,
+        wsUrl: "wss://example.test/ws",
+        protocol: "https:",
+        profileKey: ""
+      }
+    );
+
+    expect(client.getProfileKey()).toBe("");
+
+    await client.createRoom("M.Pharan", "rayong", true);
+    await client.joinRoom("PHARAN", "M.Pharan", "rayong", true);
+    expect(sockets).toHaveLength(0);
+    expect(toasts.filter((t) => t.includes("PIN 4"))).toHaveLength(2);
+
+    client.setProfileKey("2526");
+    expect(client.getProfileKey()).toBe("2526");
+
+    await client.joinRoom("PHARAN", "M.Pharan", "rayong", true);
+    expect(sockets).toHaveLength(1);
+    expect(sockets[0].sent.at(-1)).toMatchObject({
+      type: "join_room",
+      code: "PHARAN",
+      profileKey: "2526"
+    });
+
+    client.dispose();
+  });
 });

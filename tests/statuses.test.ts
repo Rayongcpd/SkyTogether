@@ -2,7 +2,11 @@ import { describe, expect, it } from "vitest";
 import {
   formatRelativeTimeTh,
   formatStatusClockShortTh,
-  formatStatusTimestampTh
+  formatStatusTimestampTh,
+  hasConfirmedIdentity,
+  isValidNickname,
+  isValidPin,
+  sanitizePin
 } from "../src/config/statuses";
 
 const localMs = (year: number, monthIndex: number, day: number, hour: number, minute: number) =>
@@ -118,5 +122,42 @@ describe("formatStatusClockShortTh", () => {
       label: "",
       full: ""
     });
+  });
+});
+
+describe("4-char PIN and identity validation helpers", () => {
+  it("sanitizes PIN input to uppercase alphanumeric max 4 chars", () => {
+    expect(sanitizePin(" 25-26 ")).toBe("2526");
+    expect(sanitizePin("ph0199")).toBe("PH01");
+    expect(sanitizePin("a!b@c#d$")).toBe("ABCD");
+    expect(sanitizePin("  12  ")).toBe("12");
+  });
+
+  it("validates exact 4-character alphanumeric PINs", () => {
+    expect(isValidPin("1234")).toBe(true);
+    expect(isValidPin("ph01")).toBe(true);
+    expect(isValidPin(" AB9Z ")).toBe(true);
+    expect(isValidPin("123")).toBe(false);
+    expect(isValidPin("12345")).toBe(false);
+    expect(isValidPin("12-3")).toBe(false);
+    expect(isValidPin("กขคง")).toBe(false);
+    expect(isValidPin("")).toBe(false);
+  });
+
+  it("validates non-empty nicknames", () => {
+    expect(isValidNickname("M.Pharan")).toBe(true);
+    expect(isValidNickname("  ฟ้า ")).toBe(true);
+    expect(isValidNickname("")).toBe(false);
+    expect(isValidNickname("   ")).toBe(false);
+  });
+
+  it("requires confirmed flag, valid nickname, and valid 4-char PIN", () => {
+    expect(hasConfirmedIdentity({ nickname: "M.Pharan", pin: "2526", confirmed: "1" })).toBe(true);
+    expect(hasConfirmedIdentity({ nickname: "P.Pharan", pin: "ph01", confirmed: "1" })).toBe(true);
+    expect(hasConfirmedIdentity({ nickname: "M.Pharan", pin: "2526", confirmed: null })).toBe(false);
+    expect(hasConfirmedIdentity({ nickname: "M.Pharan", pin: "2526", confirmed: "0" })).toBe(false);
+    expect(hasConfirmedIdentity({ nickname: "   ", pin: "2526", confirmed: "1" })).toBe(false);
+    expect(hasConfirmedIdentity({ nickname: "M.Pharan", pin: "252", confirmed: "1" })).toBe(false);
+    expect(hasConfirmedIdentity({ nickname: "M.Pharan", pin: "25267", confirmed: "1" })).toBe(false);
   });
 });

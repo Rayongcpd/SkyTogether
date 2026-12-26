@@ -990,4 +990,111 @@ describe("Watch Together room manager", () => {
     normalManager.handleClose(guest);
     expect(normalManager.getRoom(code)?.presence).toHaveLength(1);
   });
+
+  it("uses 4-char PIN as primary identity across clients and cleans unused previous profileId on switch_profile", async () => {
+    const deletedPresence: string[] = [];
+    const mockStore = {
+      async loadRoom() {
+        return {
+          destinationId: "rayong",
+          lanterns: [],
+          statuses: [],
+          presence: []
+        };
+      },
+      async saveDestination() {},
+      async insertLantern() {},
+      async upsertLanterns() {},
+      async deleteLantern() {},
+      async clearLanterns() {},
+      async upsertStatus() {},
+      async deleteStatus() {},
+      async upsertPresence() {},
+      async deletePresence(_code: string, profileId: string) {
+        deletedPresence.push(profileId);
+      }
+    };
+
+    const manager = createRoomManager({
+      specialRoomCode: "PHARAN",
+      store: mockStore,
+      cleanupGraceMs: 0
+    });
+
+    // Browser 1 joins with 4-char PIN "2526"
+    const browser1 = makeFakeSocket();
+    manager.handleMessage(browser1, JSON.stringify({
+      type: "join_room",
+      code: "PHARAN",
+      name: "M.Pharan",
+      clientId: "b1",
+      profileKey: "2526",
+      hasCustomName: true
+    }));
+    await new Promise((r) => setTimeout(r, 20));
+    const b1Join = browser1.sent.at(-1) as { profileId: string };
+
+    // Browser 2 joins with the exact same 4-char PIN and a new custom name
+    const browser2 = makeFakeSocket();
+    manager.handleMessage(browser2, JSON.stringify({
+      type: "join_room",
+      code: "PHARAN",
+      name: "M.Pharan2",
+      clientId: "b2",
+      profileKey: "2526",
+      hasCustomName: true
+    }));
+    const b2Join = browser2.sent.at(-1) as {
+      profileId: string;
+      members: Array<{ id: string; name: string; profileId: string }>;
+      presence: Array<{ profileId: string; name: string; online: boolean }>;
+    };
+    expect(b2Join.profileId).toBe(b1Join.profileId);
+    expect(b2Join.presence.filter((p) => p.profileId === b1Join.profileId)).toHaveLength(1);
+    expect(b2Join.members.every((m) => m.name === "M.Pharan2")).toBe(true);
+
+    // update_name keeps both live sockets sharing the same profileId in sync
+    manager.handleMessage(browser1, JSON.stringify({
+      type: "update_name",
+      name: "Pharan"
+    }));
+    const afterRename = browser1.sent.at(-1) as {
+      members: Array<{ profileId: string; name: string }>;
+    };
+    expect(
+      afterRename.members
+        .filter((m) => m.profileId === b1Join.profileId)
+        .every((m) => m.name === "Pharan")
+    ).toBe(true);
+
+    // Browser 3 joins with a temporary PIN (no status), then switches to "2526"
+    const browser3 = makeFakeSocket();
+    manager.handleMessage(browser3, JSON.stringify({
+      type: "join_room",
+      code: "PHARAN",
+      name: "Temp",
+      clientId: "b3",
+      profileKey: "TEMP",
+      hasCustomName: true
+    }));
+    const tempProfileId = (browser3.sent.at(-1) as { profileId: string }).profileId;
+    expect(tempProfileId).not.toBe(b1Join.profileId);
+    expect(
+      (manager.getRoom("PHARAN")?.presence ?? []).some(
+        (p: { profileId: string }) => p.profileId === tempProfileId
+      )
+    ).toBe(true);
+
+    manager.handleMessage(browser3, JSON.stringify({
+      type: "switch_profile",
+      profileKey: "2526",
+      hasCustomName: false
+    }));
+    expect(
+      (manager.getRoom("PHARAN")?.presence ?? []).some(
+        (p: { profileId: string }) => p.profileId === tempProfileId
+      )
+    ).toBe(false);
+    expect(deletedPresence).toContain(tempProfileId);
+  });
 });

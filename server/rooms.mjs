@@ -550,6 +550,14 @@ export function createRoomManager(options = {}) {
       }
     }
 
+    if (hasCustomName) {
+      for (const existing of room.members.values()) {
+        if (existing.profileId === profileId && existing.name !== cleanName) {
+          existing.name = cleanName;
+        }
+      }
+    }
+
     room.members.set(memberId, { id: memberId, name: cleanName, ws, clientId, profileId });
     room.updatedAt = Date.now();
     touchPresence(room, profileId, cleanName, { persist: true });
@@ -744,6 +752,11 @@ export function createRoomManager(options = {}) {
         const newName = sanitizeName(msg.name);
         if (newName === member.name) return;
         member.name = newName;
+        for (const other of room.members.values()) {
+          if (other.profileId === member.profileId && other.name !== newName) {
+            other.name = newName;
+          }
+        }
         room.updatedAt = Date.now();
         touchPresence(room, member.profileId, newName, { persist: true });
         const existingStatus = room.statuses.get(member.profileId);
@@ -844,6 +857,7 @@ export function createRoomManager(options = {}) {
         }
         const newProfileId = deriveProfileId(cleanKey);
         const hasCustomName = msg.hasCustomName !== false;
+        const prevProfileId = member.profileId;
         member.profileId = newProfileId;
         const savedStatus = room.statuses.get(newProfileId);
         const savedPresence = room.presence.get(newProfileId);
@@ -860,8 +874,27 @@ export function createRoomManager(options = {}) {
         } else if (!hasCustomName && savedPresence?.name) {
           member.name = savedPresence.name;
         }
+        if (hasCustomName) {
+          for (const other of room.members.values()) {
+            if (other.profileId === newProfileId && other.name !== member.name) {
+              other.name = member.name;
+            }
+          }
+        }
         room.updatedAt = Date.now();
         touchPresence(room, newProfileId, member.name, { persist: true });
+        if (prevProfileId && prevProfileId !== newProfileId) {
+          const prevStillOnline = Array.from(room.members.values()).some(
+            (m) => m.profileId === prevProfileId
+          );
+          if (!prevStillOnline && !room.statuses.has(prevProfileId)) {
+            room.presence.delete(prevProfileId);
+            if (special) {
+              persistState();
+              store?.deletePresence?.(room.code, prevProfileId);
+            }
+          }
+        }
         const members = serializeMembers(room);
         const statuses = serializeStatuses(room);
         const presence = serializePresence(room);

@@ -137,8 +137,18 @@ export interface HudElements {
   panelRoomManage: HTMLElement;
   roomActiveHint: HTMLElement;
   displayNameInput: HTMLInputElement;
+  setupPinInput: HTMLInputElement;
   activeNameInput: HTMLInputElement;
   saveNameBtn: HTMLButtonElement;
+  identityModal: HTMLElement;
+  identityModalTitle: HTMLElement;
+  identityRoomPill: HTMLElement;
+  identityModalSub: HTMLElement;
+  identityNameInput: HTMLInputElement;
+  identityPinInput: HTMLInputElement;
+  identityErrorMsg: HTMLElement;
+  identityConfirmBtn: HTMLButtonElement;
+  identityLaterBtn: HTMLButtonElement;
   tabCreate: HTMLButtonElement;
   tabJoin: HTMLButtonElement;
   panelCreate: HTMLElement;
@@ -279,8 +289,18 @@ export function getHudElements(): HudElements {
     panelRoomManage: byId("panelRoomManage"),
     roomActiveHint: byId("roomActiveHint"),
     displayNameInput: byId("displayNameInput"),
+    setupPinInput: byId("setupPinInput"),
     activeNameInput: byId("activeNameInput"),
     saveNameBtn: byId("saveNameBtn"),
+    identityModal: byId("identityModal"),
+    identityModalTitle: byId("identityModalTitle"),
+    identityRoomPill: byId("identityRoomPill"),
+    identityModalSub: byId("identityModalSub"),
+    identityNameInput: byId("identityNameInput"),
+    identityPinInput: byId("identityPinInput"),
+    identityErrorMsg: byId("identityErrorMsg"),
+    identityConfirmBtn: byId("identityConfirmBtn"),
+    identityLaterBtn: byId("identityLaterBtn"),
     tabCreate: byId("tabCreate"),
     tabJoin: byId("tabJoin"),
     panelCreate: byId("panelCreate"),
@@ -509,14 +529,24 @@ export function syncRoomUI(el: HudElements, room: RoomState): void {
     el.roomLiveDot.classList.toggle("offline", room.transport === "none");
     el.quickCopyLinkBtn.style.display = "inline-flex";
 
+    const uniqueOnlineMap = new Map<string, (typeof room.members)[number]>();
+    for (const m of room.members) {
+      const key = m.profileId || m.id;
+      const existing = uniqueOnlineMap.get(key);
+      if (!existing || m.id === room.memberId) {
+        uniqueOnlineMap.set(key, m);
+      }
+    }
+    const uniqueOnlineMembers = Array.from(uniqueOnlineMap.values());
+
     if (isReconnecting) {
       el.watchTogetherLabel.textContent = room.isSpecial
         ? `★ ${room.code} • กำลังต่อใหม่...`
         : `ห้อง ${room.code} • กำลังต่อใหม่...`;
     } else {
       el.watchTogetherLabel.textContent = room.isSpecial
-        ? `★ ${room.code} • ${room.members.length} คน`
-        : `ห้อง ${room.code} • ${room.members.length} คน`;
+        ? `★ ${room.code} • ${uniqueOnlineMembers.length} คน`
+        : `ห้อง ${room.code} • ${uniqueOnlineMembers.length} คน`;
     }
     el.roomSetupView.style.display = "none";
     el.roomActiveView.style.display = "flex";
@@ -524,7 +554,7 @@ export function syncRoomUI(el: HudElements, room: RoomState): void {
     el.roomActiveHint.textContent = room.isSpecial
       ? "ห้องพิเศษถาวร ✨ โคมข้อความและสถานะจะรอให้เพื่อนเข้ามาเห็นเสมอ"
       : "ส่งรหัสหรือลิงก์ด้านล่างให้เพื่อนเข้ามาชมพลุด้วยกันได้เลย";
-    el.memberCountLabel.textContent = `สมาชิกในห้อง (${room.members.length} คนออนไลน์)`;
+    el.memberCountLabel.textContent = `สมาชิกในห้อง (${uniqueOnlineMembers.length} คนออนไลน์)`;
 
     let badgeText = "● ขาดการเชื่อมต่อ";
     if (room.transport === "online") {
@@ -558,7 +588,7 @@ export function syncRoomUI(el: HudElements, room: RoomState): void {
     el.memberList.innerHTML = "";
     const renderedProfiles = new Set<string>();
 
-    room.members.forEach((m) => {
+    uniqueOnlineMembers.forEach((m) => {
       const isSelf = m.id === room.memberId;
       const saved = m.profileId ? statusByProfile.get(m.profileId) : null;
       if (m.profileId) renderedProfiles.add(m.profileId);
@@ -727,7 +757,7 @@ export function syncStatusControls(
 }
 
 export function syncProfilePinUI(el: HudElements, pin: string): void {
-  el.roomProfilePin.textContent = pin ? `PIN: ${pin}` : "PIN: ------";
+  el.roomProfilePin.textContent = pin ? `PIN: ${pin}` : "PIN: ----";
 }
 
 function formatLanternTime(ts: number): string {

@@ -27,6 +27,37 @@ export function parseCustomStatusInput(raw: string): { emoji: string; text: stri
   return { emoji: "✨", text: cleaned.slice(0, 40) };
 }
 
+export const PIN_LENGTH = 4;
+
+export function sanitizePin(raw: string): string {
+  return raw
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, "")
+    .slice(0, PIN_LENGTH);
+}
+
+export function isValidPin(raw: string): boolean {
+  const trimmed = raw.trim().toUpperCase();
+  return /^[A-Z0-9]{4}$/.test(trimmed);
+}
+
+export function isValidNickname(raw: string): boolean {
+  return raw.trim().length > 0;
+}
+
+export function hasConfirmedIdentity(state: {
+  nickname: string | null;
+  pin: string | null;
+  confirmed: string | null;
+}): boolean {
+  return (
+    state.confirmed === "1" &&
+    isValidNickname(state.nickname ?? "") &&
+    isValidPin(state.pin ?? "")
+  );
+}
+
 const PROFILE_KEY_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
 export function sanitizeProfileKey(raw: string): string {

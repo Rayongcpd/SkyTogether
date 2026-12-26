@@ -390,6 +390,12 @@
             <input type="text" id="displayNameInput" class="glass-input" maxlength="16" placeholder="เช่น มิน, บอล, ฟ้า..." />
           </div>
 
+          <div class="field-group">
+            <label class="field-label" for="setupPinInput">PIN 4 ตัวของคุณ (ยึดเป็นตัวตนหลัก)</label>
+            <input type="text" id="setupPinInput" class="glass-input pin-4-input" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="เช่น 1234 หรือ PH01" />
+            <p class="pin-helper-text">เคยเข้าแล้วให้กรอก PIN 4 ตัวเดิม ระบบจะยึดตัวตนจาก PIN เป็นหลัก</p>
+          </div>
+
           <div class="modal-tabs">
             <button type="button" class="tab-btn active" id="tabCreate">สร้างห้องใหม่</button>
             <button type="button" class="tab-btn" id="tabJoin">เข้าห้องเพื่อน</button>
@@ -451,7 +457,7 @@
 
             <div class="pin-inline-box">
               <div class="pin-inline-bar">
-                <button type="button" class="pin-code-pill pin-copy-pill" id="roomProfilePin" title="คลิกเพื่อคัดลอก PIN">PIN: ------</button>
+                <button type="button" class="pin-code-pill pin-copy-pill" id="roomProfilePin" title="คลิกเพื่อคัดลอก PIN">PIN: ----</button>
                 <div class="pin-inline-actions">
                   <button type="button" class="btn-ghost pin-mini-btn" id="togglePinEditBtn">เปลี่ยน PIN</button>
                   <button type="button" class="btn-ghost pin-mini-btn" id="roomCopyPersonalLinkBtn">ลิงก์ข้ามเครื่อง</button>
@@ -459,10 +465,10 @@
               </div>
               <div class="pin-edit-row" id="pinEditRow" style="display:none;">
                 <div class="name-row">
-                  <input type="text" id="profilePinInput" class="glass-input" maxlength="16" placeholder="กรอก PIN เดิมหรือตั้งใหม่ (4+ ตัว)..." style="text-transform:uppercase;letter-spacing:0.12em;font-family:var(--mono-font);" />
+                  <input type="text" id="profilePinInput" class="glass-input pin-4-input" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="กรอก PIN 4 ตัวเดิมหรือตั้งใหม่ (เช่น 1234)" />
                   <button type="button" class="btn-gold" id="applyPinBtn" style="white-space:nowrap;">ใช้รหัส</button>
                 </div>
-                <p class="pin-helper-text">ใช้ PIN หรือลิงก์เดิมเมื่อเปลี่ยนเครื่อง • เปลี่ยนชื่อได้โดยยังเป็นคนเดิม</p>
+                <p class="pin-helper-text">ใช้ PIN 4 ตัวเดิมเมื่อเปิดแอปอื่นหรือเปลี่ยนเครื่อง • เปลี่ยนชื่อได้โดยยังเป็นตัวตนเดิม</p>
               </div>
             </div>
 
@@ -471,6 +477,33 @@
               <button type="button" class="btn-ghost btn-danger-ghost" id="leaveRoomBtn">ออกจากห้อง</button>
             </div>
           </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Identity Confirmation Modal (Name + 4-char PIN) -->
+    <div class="modal-backdrop" id="identityModal">
+      <div class="modal-card identity-modal-card" role="dialog" aria-modal="true" aria-labelledby="identityModalTitle">
+        <div class="modal-header">
+          <div class="modal-title-wrap">
+            <h2 class="modal-title" id="identityModalTitle">ตั้งชื่อและกำหนด PIN 4 ตัว</h2>
+          </div>
+          <span class="identity-room-pill" id="identityRoomPill" style="display:none;"></span>
+        </div>
+        <p class="modal-sub" id="identityModalSub">กรุณาตั้งชื่อเล่นและกำหนด PIN 4 ตัวเพื่อยืนยันตัวตน หลังจากนี้ระบบจะยึด PIN เป็นหลัก หากเปิดผ่านแอปอื่นหรือเปลี่ยนเครื่องให้กรอก PIN เดิมเพื่อไม่ให้ชื่อซ้ำ</p>
+        <div class="field-group">
+          <label class="field-label" for="identityNameInput">ชื่อเล่นของคุณ</label>
+          <input type="text" id="identityNameInput" class="glass-input" maxlength="16" autocomplete="nickname" placeholder="เช่น M.Pharan, P.Pharan..." />
+        </div>
+        <div class="field-group">
+          <label class="field-label" for="identityPinInput">PIN 4 ตัว (ตัวเลข 0-9 หรือ A-Z)</label>
+          <input type="text" id="identityPinInput" class="glass-input pin-4-input" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="เช่น 1234 หรือ PH01" />
+          <p class="pin-helper-text">จำ PIN 4 ตัวนี้ไว้ • ใช้ PIN เดิมได้ทุกเบราว์เซอร์และทุกเครื่อง</p>
+        </div>
+        <p class="identity-error-msg" id="identityErrorMsg" role="alert" style="display:none;"></p>
+        <div class="identity-actions">
+          <button type="button" class="btn-gold" id="identityConfirmBtn">ยืนยันตัวตน</button>
+          <button type="button" class="btn-ghost" id="identityLaterBtn">ดูพลุคนเดียวก่อน</button>
         </div>
       </div>
     </div>
