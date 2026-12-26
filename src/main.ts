@@ -11,13 +11,14 @@ import type {
   SceneContext
 } from "./types";
 import { DESTINATIONS, getDestination } from "./config/destinations";
-import { SOLID_PALETTES } from "./config/fireworks";
+import { resolvePalette, SOLID_PALETTES } from "./config/fireworks";
 import { generateProfileKey, parseCustomStatusInput, sanitizeProfileKey } from "./config/statuses";
 import { clamp, pick, rand } from "./engine/noise";
 import { AudioEngine } from "./engine/audioEngine";
 import { MusicEngine } from "./engine/musicEngine";
 import { SkyRenderer } from "./engine/skyRenderer";
 import { FireworksEngine } from "./engine/fireworksEngine";
+import { SenderActivityTracker } from "./engine/senderActivity";
 import { LanternsEngine } from "./engine/lanternsEngine";
 import { SharkBuddyEngine } from "./engine/sharkBuddy";
 import { WaterRenderer } from "./engine/waterRenderer";
@@ -28,9 +29,11 @@ import {
   bindLanternTintSelector,
   buildDockControls,
   buildStatusPresetChips,
+  clearLauncherActivity,
   copyText,
   formatLocalTime,
   getHudElements,
+  renderLauncherActivity,
   renderSavedLanterns,
   showToast,
   spawnWhisperBubble,
@@ -278,6 +281,20 @@ const MY_STATUS_STORAGE = "skytogether-my-status";
 let hasShownInitialLanternToast = false;
 let prevRoomCode: string | null = null;
 let prevMemberCount = 0;
+const senderActivity = new SenderActivityTracker();
+let launcherExpiryTimer: number | null = null;
+
+function refreshLauncherActivityUI(): void {
+  renderLauncherActivity(el.launcherActivity, senderActivity.getVisibleCollapsed());
+  if (launcherExpiryTimer !== null) {
+    window.clearTimeout(launcherExpiryTimer);
+    launcherExpiryTimer = null;
+  }
+  const nextMs = senderActivity.getNextExpiryMs();
+  if (nextMs !== null) {
+    launcherExpiryTimer = window.setTimeout(refreshLauncherActivityUI, nextMs + 40);
+  }
+}
 let hasCustomName = false;
 let myLocalStatus: LocalStatusValue | null = null;
 let initialProfileKey = "";
@@ -405,6 +422,12 @@ const roomClient = new RoomClient(
       prevMemberCount = state.members.length;
       if (!state.code) {
         hasShownInitialLanternToast = false;
+        senderActivity.clear();
+        clearLauncherActivity(el.launcherActivity);
+        if (launcherExpiryTimer !== null) {
+          window.clearTimeout(launcherExpiryTimer);
+          launcherExpiryTimer = null;
+        }
       }
     },
     onStatusesUpdated: ({ statuses, updatedBy }) => {
@@ -440,13 +463,22 @@ const roomClient = new RoomClient(
       refreshStatusViews();
     },
   onFirework: (payload) => {
+    const resolvedPal = resolvePalette(payload.paletteId);
+    const decision = senderActivity.recordLaunch(payload.senderName, resolvedPal.rgb);
+    if (decision.collapsed) {
+      fireworks.suppressSkyTagsForSender(payload.senderName);
+    }
     fireworks.launch({
       x: payload.xNorm * width,
       y: payload.yNorm * horizonY,
       type: payload.shape as FireworkShape,
-      paletteId: payload.paletteId,
-      senderName: payload.senderName
+      paletteId: resolvedPal.id,
+      senderName: payload.senderName,
+      showSenderSkyTag: decision.showSkyTag
     });
+    if (decision.collapsed) {
+      refreshLauncherActivityUI();
+    }
   },
   onFinale: (payload) => {
     fireworks.launchGrandFinale(payload.paletteId);
@@ -464,7 +496,8 @@ const roomClient = new RoomClient(
       x: payload.xNorm * width,
       y: payload.yNorm * horizonY,
       paletteId: payload.paletteId,
-      senderName: payload.senderName
+      senderName: payload.senderName,
+      showSenderSkyTag: false
     });
     showToast(el, `${payload.senderName} ยิงพลุตัวอักษร "${payload.text}"`);
   },

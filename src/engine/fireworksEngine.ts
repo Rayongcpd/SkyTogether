@@ -62,7 +62,6 @@ interface Rocket extends GpuRocket {
   age: number;
   maxAge: number;
   type: Exclude<FireworkShape, "random"> | "text";
-  senderName: string;
   text?: string;
   textPoints?: Array<{ dx: number; dy: number }>;
 }
@@ -83,6 +82,7 @@ interface TapRipple {
   senderName: string;
   age: number;
   life: number;
+  tagLife: number;
   isRemote: boolean;
 }
 
@@ -93,14 +93,6 @@ interface SmokePuff extends GpuSmokePuff {
 }
 
 interface LaunchFlash extends GpuLaunchFlash {}
-
-interface BurstLabel {
-  x: number;
-  y: number;
-  text: string;
-  age: number;
-  life: number;
-}
 
 interface FloatingReaction {
   x: number;
@@ -126,6 +118,7 @@ export interface LaunchOptions {
   type?: FireworkShape;
   paletteId?: string;
   senderName?: string;
+  showSenderSkyTag?: boolean;
 }
 
 const CONCRETE_SHAPES: readonly Exclude<FireworkShape, "random">[] = [
@@ -146,7 +139,6 @@ export class FireworksEngine {
   private particles: Particle[] = [];
   private smoke: SmokePuff[] = [];
   private launchFlashes: LaunchFlash[] = [];
-  private labels: BurstLabel[] = [];
   private reactions: FloatingReaction[] = [];
   private ripples: TapRipple[] = [];
   private textCanvas: HTMLCanvasElement | null = null;
@@ -243,7 +235,6 @@ export class FireworksEngine {
       maxAge: travelTime,
       type,
       palette,
-      senderName: options.senderName || "",
       trail: []
     });
 
@@ -257,7 +248,16 @@ export class FireworksEngine {
     });
 
     // Target sky tap ripple (highlights where friend tapped before rocket arrives)
-    this.spawnTapRipple(tx, ty, palette.rgb, options.senderName || "", Boolean(options.senderName));
+    const showSkyTag = Boolean(options.senderName) && (options.showSenderSkyTag ?? true);
+    const tagLife = Math.min(travelTime * 0.88, 0.84);
+    this.spawnTapRipple(
+      tx,
+      ty,
+      palette.rgb,
+      showSkyTag ? (options.senderName || "") : "",
+      Boolean(options.senderName),
+      tagLife
+    );
 
     this.audio.onLaunch(clamp(sx / this.width, 0, 1));
 
@@ -269,18 +269,36 @@ export class FireworksEngine {
     };
   }
 
-  spawnTapRipple(x: number, y: number, rgb: string, senderName = "", isRemote = false): void {
+  spawnTapRipple(
+    x: number,
+    y: number,
+    rgb: string,
+    senderName = "",
+    isRemote = false,
+    tagLife = 0.78
+  ): void {
     this.ripples.push({
       x,
       y,
       rgb,
       senderName: senderName.trim().slice(0, 18),
       age: 0,
-      life: isRemote ? 1.15 : 0.72,
+      life: isRemote ? 0.96 : 0.72,
+      tagLife,
       isRemote
     });
     if (this.ripples.length > 24) {
       this.ripples.splice(0, this.ripples.length - 24);
+    }
+  }
+
+  suppressSkyTagsForSender(senderName: string): void {
+    const clean = senderName.trim().slice(0, 18);
+    if (!clean) return;
+    for (const rp of this.ripples) {
+      if (rp.senderName === clean) {
+        rp.senderName = "";
+      }
     }
   }
 
@@ -358,7 +376,13 @@ export class FireworksEngine {
 
   launchText(
     text: string,
-    options: { x?: number; y?: number; paletteId?: string; senderName?: string } = {}
+    options: {
+      x?: number;
+      y?: number;
+      paletteId?: string;
+      senderName?: string;
+      showSenderSkyTag?: boolean;
+    } = {}
   ): { text: string; xNorm: number; yNorm: number; paletteId: string } | null {
     const clean = text.trim().slice(0, 8);
     if (!clean) return null;
@@ -394,7 +418,6 @@ export class FireworksEngine {
       maxAge: travelTime,
       type: "text",
       palette,
-      senderName: options.senderName || "",
       text: clean,
       textPoints,
       trail: []
@@ -408,7 +431,16 @@ export class FireworksEngine {
       life: 0.24
     });
 
-    this.spawnTapRipple(tx, ty, palette.rgb, options.senderName || "", Boolean(options.senderName));
+    const showSkyTag = Boolean(options.senderName) && (options.showSenderSkyTag ?? false);
+    const tagLife = Math.min(travelTime * 0.88, 0.84);
+    this.spawnTapRipple(
+      tx,
+      ty,
+      palette.rgb,
+      showSkyTag ? (options.senderName || "") : "",
+      Boolean(options.senderName),
+      tagLife
+    );
     this.audio.onLaunch(clamp(sx / this.width, 0, 1));
 
     return {
@@ -577,16 +609,6 @@ export class FireworksEngine {
 
     const yNorm = clamp(r.y / Math.max(1, this.horizonY), 0, 1);
     this.audio.onBurst(clamp(r.x / this.width, 0, 1), isGrand ? 1.0 : 0.72, yNorm);
-
-    if (r.senderName) {
-      this.labels.push({
-        x: r.x,
-        y: r.y - 18,
-        text: r.senderName,
-        age: 0,
-        life: 2.4
-      });
-    }
 
     // Pyrotechnic smoke puffs
     const puffCount = this.quality === "low" ? 2 : 4;
@@ -1034,12 +1056,6 @@ export class FireworksEngine {
       if (s.age >= s.life) this.smoke.splice(i, 1);
     }
 
-    for (let i = this.labels.length - 1; i >= 0; i--) {
-      this.labels[i].age += dt;
-      this.labels[i].y -= 11 * dt;
-      if (this.labels[i].age >= this.labels[i].life) this.labels.splice(i, 1);
-    }
-
     for (let i = this.reactions.length - 1; i >= 0; i--) {
       const rx = this.reactions[i];
       rx.age += dt;
@@ -1220,31 +1236,26 @@ export class FireworksEngine {
       ctx.arc(rp.x, rp.y, rp.isRemote ? 2.4 : 1.6, 0, Math.PI * 2);
       ctx.fill();
 
-      if (rp.isRemote && rp.senderName) {
-        ctx.font = '500 11px "Sarabun", "Noto Sans Thai", sans-serif';
-        ctx.textAlign = "center";
-        ctx.fillStyle = `rgba(255, 242, 208, ${(alpha * 1.05).toFixed(3)})`;
-        ctx.shadowColor = "rgba(0, 0, 0, 0.85)";
-        ctx.shadowBlur = 7;
-        ctx.fillText(rp.senderName, rp.x, rp.y - radius * 0.42 - 12);
+      if (rp.isRemote && rp.senderName && rp.age < rp.tagLife) {
+        const fadeIn = clamp(rp.age / 0.14, 0, 1);
+        const tagT = clamp(rp.age / Math.max(0.01, rp.tagLife), 0, 1);
+        const fadeOut = clamp(1 - Math.max(0, (tagT - 0.55) / 0.45), 0, 1);
+        const tagAlpha = fadeIn * fadeOut * 0.82;
+        if (tagAlpha > 0.01) {
+          const tagX = clamp(rp.x, 58, this.width - 58);
+          const tagY = Math.max(88, rp.y - radius * 0.36 - 12);
+          ctx.font = '500 11px "Sarabun", "Noto Sans Thai", sans-serif';
+          ctx.textAlign = "center";
+          ctx.fillStyle = `rgba(255, 245, 222, ${tagAlpha.toFixed(3)})`;
+          ctx.shadowColor = "rgba(0, 0, 0, 0.82)";
+          ctx.shadowBlur = 7;
+          ctx.fillText(rp.senderName, tagX, tagY);
+        }
       }
       ctx.restore();
     }
 
-    // 2. Sender labels on friend fireworks
-    for (const bl of this.labels) {
-      const a = Math.sin((bl.age / bl.life) * Math.PI) * 0.88;
-      ctx.save();
-      ctx.font = '500 11.5px "Sarabun", "Noto Sans Thai", sans-serif';
-      ctx.textAlign = "center";
-      ctx.fillStyle = `rgba(255, 240, 200, ${a.toFixed(3)})`;
-      ctx.shadowColor = "rgba(0, 0, 0, 0.8)";
-      ctx.shadowBlur = 8;
-      ctx.fillText(bl.text, bl.x, bl.y);
-      ctx.restore();
-    }
-
-    // 3. Floating room emoji reactions
+    // 2. Floating room emoji reactions
     for (const rx of this.reactions) {
       const t = rx.age / rx.life;
       const a = Math.sin(clamp(t, 0, 1) * Math.PI);

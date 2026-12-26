@@ -12,6 +12,7 @@ import type {
 import { DESTINATIONS, getDestination } from "../config/destinations";
 import { PALETTES, SHAPES } from "../config/fireworks";
 import { STATUS_PRESETS, formatRelativeTimeTh } from "../config/statuses";
+import type { SenderActivityEntry } from "../engine/senderActivity";
 
 export interface HudElements {
   stage: HTMLElement;
@@ -35,6 +36,7 @@ export interface HudElements {
   pinEditRow: HTMLElement;
   roomCopyPersonalLinkBtn: HTMLButtonElement;
   tapHint: HTMLElement;
+  launcherActivity: HTMLElement;
   toastStack: HTMLElement;
   destRow: HTMLElement;
   destPickerBtn: HTMLButtonElement;
@@ -161,6 +163,7 @@ export function getHudElements(): HudElements {
     pinEditRow: byId("pinEditRow"),
     roomCopyPersonalLinkBtn: byId("roomCopyPersonalLinkBtn"),
     tapHint: byId("tapHint"),
+    launcherActivity: byId("launcherActivity"),
     toastStack: byId("toastStack"),
     destRow: byId("destRow"),
     destPickerBtn: byId("destPickerBtn"),
@@ -693,4 +696,93 @@ export function bindLanternTintSelector(onSelect: (tint: LanternTint) => void): 
       onSelect(tint);
     });
   });
+}
+
+export function renderLauncherActivity(
+  container: HTMLElement,
+  entries: readonly SenderActivityEntry[]
+): void {
+  const existingMap = new Map<string, HTMLElement>();
+  Array.from(container.children).forEach((child) => {
+    if (!(child instanceof HTMLElement)) return;
+    const key = child.dataset.sender;
+    if (key) existingMap.set(key, child);
+  });
+
+  const activeNames = new Set<string>();
+  const orderedNodes: HTMLElement[] = [];
+
+  for (const entry of entries) {
+    activeNames.add(entry.name);
+    let pill = existingMap.get(entry.name);
+    const nextCountText = `×${entry.count}`;
+
+    if (pill) {
+      pill.classList.remove("leaving");
+      const dot = pill.querySelector<HTMLElement>(".launcher-dot");
+      if (dot) {
+        dot.style.backgroundColor = `rgb(${entry.rgb})`;
+        dot.style.boxShadow = `0 0 8px rgba(${entry.rgb}, 0.85)`;
+      }
+      const countEl = pill.querySelector<HTMLElement>(".launcher-count");
+      if (countEl && countEl.textContent !== nextCountText) {
+        countEl.textContent = nextCountText;
+        countEl.classList.remove("bump");
+        // Force reflow so the pop animation retriggers cleanly on each rapid launch
+        void countEl.offsetWidth;
+        countEl.classList.add("bump");
+      }
+    } else {
+      pill = document.createElement("div");
+      pill.className = "launcher-pill";
+      pill.dataset.sender = entry.name;
+
+      const dot = document.createElement("span");
+      dot.className = "launcher-dot";
+      dot.style.backgroundColor = `rgb(${entry.rgb})`;
+      dot.style.boxShadow = `0 0 8px rgba(${entry.rgb}, 0.85)`;
+
+      const nameEl = document.createElement("span");
+      nameEl.className = "launcher-name";
+      nameEl.textContent = entry.name;
+
+      const verbEl = document.createElement("span");
+      verbEl.className = "launcher-verb";
+      verbEl.textContent = "กำลังจุดพลุ";
+
+      const countEl = document.createElement("span");
+      countEl.className = "launcher-count bump";
+      countEl.textContent = nextCountText;
+
+      pill.appendChild(dot);
+      pill.appendChild(nameEl);
+      pill.appendChild(verbEl);
+      pill.appendChild(countEl);
+    }
+
+    orderedNodes.push(pill);
+  }
+
+  // Keep newest-first DOM order without unnecessary churn
+  orderedNodes.forEach((node, idx) => {
+    const currentAtIdx = container.children[idx];
+    if (currentAtIdx !== node) {
+      container.insertBefore(node, currentAtIdx ?? null);
+    }
+  });
+
+  for (const [name, pill] of existingMap) {
+    if (activeNames.has(name)) continue;
+    if (pill.classList.contains("leaving")) continue;
+    pill.classList.add("leaving");
+    window.setTimeout(() => {
+      if (pill.classList.contains("leaving")) {
+        pill.remove();
+      }
+    }, 340);
+  }
+}
+
+export function clearLauncherActivity(container: HTMLElement): void {
+  container.innerHTML = "";
 }
