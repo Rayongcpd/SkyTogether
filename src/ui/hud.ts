@@ -119,9 +119,17 @@ export interface HudElements {
   cinemaBtn: HTMLButtonElement;
   cinemaRestoreBtn: HTMLButtonElement;
   roomModal: HTMLElement;
+  roomModalTitle: HTMLElement;
+  roomLiveDot: HTMLElement;
+  quickCopyLinkBtn: HTMLButtonElement;
   closeModalBtn: HTMLButtonElement;
   roomSetupView: HTMLElement;
   roomActiveView: HTMLElement;
+  roomReconnectNotice: HTMLElement;
+  tabRoomStatus: HTMLButtonElement;
+  tabRoomManage: HTMLButtonElement;
+  panelRoomStatus: HTMLElement;
+  panelRoomManage: HTMLElement;
   roomActiveHint: HTMLElement;
   displayNameInput: HTMLInputElement;
   activeNameInput: HTMLInputElement;
@@ -253,9 +261,17 @@ export function getHudElements(): HudElements {
     cinemaBtn: byId("cinemaBtn"),
     cinemaRestoreBtn: byId("cinemaRestoreBtn"),
     roomModal: byId("roomModal"),
+    roomModalTitle: byId("roomModalTitle"),
+    roomLiveDot: byId("roomLiveDot"),
+    quickCopyLinkBtn: byId("quickCopyLinkBtn"),
     closeModalBtn: byId("closeModalBtn"),
     roomSetupView: byId("roomSetupView"),
     roomActiveView: byId("roomActiveView"),
+    roomReconnectNotice: byId("roomReconnectNotice"),
+    tabRoomStatus: byId("tabRoomStatus"),
+    tabRoomManage: byId("tabRoomManage"),
+    panelRoomStatus: byId("panelRoomStatus"),
+    panelRoomManage: byId("panelRoomManage"),
     roomActiveHint: byId("roomActiveHint"),
     displayNameInput: byId("displayNameInput"),
     activeNameInput: byId("activeNameInput"),
@@ -400,6 +416,13 @@ export function syncRoomUI(el: HudElements, room: RoomState): void {
   }
 
   if (inRoom && room.code) {
+    el.roomModalTitle.textContent = room.isSpecial ? `★ ${room.code}` : `ห้อง ${room.code}`;
+    el.roomLiveDot.style.display = "inline-block";
+    el.roomLiveDot.classList.toggle("online", room.transport === "online");
+    el.roomLiveDot.classList.toggle("reconnecting", isConnecting || isReconnecting);
+    el.roomLiveDot.classList.toggle("offline", room.transport === "none");
+    el.quickCopyLinkBtn.style.display = "inline-flex";
+
     if (isReconnecting) {
       el.watchTogetherLabel.textContent = room.isSpecial
         ? `★ ${room.code} • กำลังต่อใหม่...`
@@ -430,6 +453,12 @@ export function syncRoomUI(el: HudElements, room: RoomState): void {
     el.transportBadge.textContent = badgeText;
     el.transportBadge.classList.toggle("reconnecting", isReconnecting || isConnecting);
     el.transportBadge.classList.toggle("offline", room.transport === "none");
+
+    const showReconnectNotice = isReconnecting || isConnecting || room.transport === "none";
+    el.roomReconnectNotice.style.display = showReconnectNotice ? "inline-flex" : "none";
+    el.roomReconnectNotice.textContent = badgeText;
+    el.roomReconnectNotice.classList.toggle("reconnecting", isReconnecting || isConnecting);
+    el.roomReconnectNotice.classList.toggle("offline", room.transport === "none");
 
     const statusByProfile = new Map<string, MemberStatus>();
     for (const s of room.statuses) {
@@ -527,6 +556,10 @@ export function syncRoomUI(el: HudElements, room: RoomState): void {
       el.memberList.appendChild(item);
     });
   } else {
+    el.roomModalTitle.textContent = "ดูพลุพร้อมเพื่อน";
+    el.roomLiveDot.style.display = "none";
+    el.quickCopyLinkBtn.style.display = "none";
+    el.roomReconnectNotice.style.display = "none";
     el.watchTogetherLabel.textContent = isConnecting ? "กำลังเชื่อมต่อ..." : "ดูพร้อมเพื่อน";
     el.roomSetupView.style.display = "flex";
     el.roomActiveView.style.display = "none";

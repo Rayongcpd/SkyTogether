@@ -369,8 +369,17 @@
     <div class="modal-backdrop" id="roomModal">
       <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="roomModalTitle">
         <div class="modal-header">
-          <h2 class="modal-title" id="roomModalTitle">ดูพลุพร้อมเพื่อน (Watch Together)</h2>
-          <button type="button" class="btn-ghost" id="closeModalBtn" style="padding:4px 10px;">ปิด</button>
+          <div class="modal-title-wrap">
+            <span class="room-live-dot" id="roomLiveDot" style="display:none;" aria-hidden="true"></span>
+            <h2 class="modal-title" id="roomModalTitle">ดูพลุพร้อมเพื่อน</h2>
+          </div>
+          <div class="modal-header-actions">
+            <button type="button" class="btn-ghost header-invite-btn" id="quickCopyLinkBtn" style="display:none;" title="คัดลอกลิงก์ชวนเพื่อน">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+              <span>ชวน</span>
+            </button>
+            <button type="button" class="btn-ghost" id="closeModalBtn" style="padding:4px 10px;">ปิด</button>
+          </div>
         </div>
 
         <div id="roomSetupView" style="display:flex;flex-direction:column;gap:12px;">
@@ -397,59 +406,70 @@
         </div>
 
         <div id="roomActiveView" style="display:none;flex-direction:column;gap:12px;">
-          <span class="transport-badge" id="transportBadge">● เชื่อมต่อสดออนไลน์</span>
-          <p class="modal-sub" id="roomActiveHint">ส่งรหัสหรือลิงก์ด้านล่างให้เพื่อนเข้ามาชมพลุด้วยกันได้เลย</p>
+          <span class="transport-badge room-reconnect-notice" id="roomReconnectNotice" style="display:none;">● กำลังเชื่อมต่อห้องใหม่...</span>
 
-          <div class="room-code-box">
-            <span class="room-code-text" id="activeRoomCode">------</span>
-            <button type="button" class="btn-gold" id="copyRoomBtn" style="padding:6px 12px;font-size:12px;">คัดลอกรหัส</button>
+          <div class="modal-tabs" role="tablist" aria-label="มุมมองห้อง">
+            <button type="button" class="tab-btn active" id="tabRoomStatus" role="tab" aria-selected="true" aria-controls="panelRoomStatus">สถานะ &amp; เพื่อน</button>
+            <button type="button" class="tab-btn" id="tabRoomManage" role="tab" aria-selected="false" aria-controls="panelRoomManage">จัดการห้อง</button>
           </div>
 
-          <div class="field-group">
-            <label class="field-label" for="activeNameInput">ชื่อเล่นของคุณ</label>
-            <div class="name-row">
-              <input type="text" id="activeNameInput" class="glass-input" maxlength="16" placeholder="เช่น มิน, บอล, ฟ้า..." />
-              <button type="button" class="btn-gold" id="saveNameBtn" style="white-space:nowrap;">บันทึกชื่อ</button>
+          <div id="panelRoomStatus" class="room-tab-panel" role="tabpanel" aria-labelledby="tabRoomStatus" style="display:flex;">
+            <div class="field-group">
+              <span class="field-label" id="memberCountLabel">สมาชิกในห้อง</span>
+              <div class="member-list member-status-list" id="memberList"></div>
             </div>
-          </div>
 
-          <div class="field-group status-quick-box">
-            <div class="status-quick-header">
-              <span class="field-label">สถานะของคุณ</span>
-              <button type="button" class="text-link-btn" id="clearStatusBtn" style="display:none;">ล้างสถานะ</button>
-            </div>
-            <div class="status-preset-grid" id="statusPresetGrid"></div>
-            <div class="status-custom-row">
-              <input type="text" id="statusCustomInput" class="glass-input" maxlength="40" placeholder="หรือพิมพ์สถานะเอง..." />
-              <button type="button" class="btn-gold status-save-btn" id="saveStatusBtn">ตั้ง</button>
-            </div>
-          </div>
-
-          <div class="field-group">
-            <span class="field-label" id="memberCountLabel">กำลังชมอยู่ด้วยกัน</span>
-            <div class="member-list member-status-list" id="memberList"></div>
-          </div>
-
-          <div class="pin-inline-box">
-            <div class="pin-inline-bar">
-              <button type="button" class="pin-code-pill pin-copy-pill" id="roomProfilePin" title="คลิกเพื่อคัดลอก PIN">PIN: ------</button>
-              <div class="pin-inline-actions">
-                <button type="button" class="btn-ghost pin-mini-btn" id="togglePinEditBtn">เปลี่ยน PIN</button>
-                <button type="button" class="btn-gold pin-mini-btn" id="roomCopyPersonalLinkBtn">ลิงก์ข้ามเครื่อง</button>
+            <div class="field-group status-quick-box">
+              <div class="status-quick-header">
+                <span class="field-label">เปลี่ยนสถานะของคุณ</span>
+                <button type="button" class="text-link-btn" id="clearStatusBtn" style="display:none;">ล้างสถานะ</button>
+              </div>
+              <div class="status-preset-grid" id="statusPresetGrid"></div>
+              <div class="status-custom-row">
+                <input type="text" id="statusCustomInput" class="glass-input" maxlength="40" placeholder="หรือพิมพ์สถานะเอง..." />
+                <button type="button" class="btn-gold status-save-btn" id="saveStatusBtn">ตั้ง</button>
               </div>
             </div>
-            <div class="pin-edit-row" id="pinEditRow" style="display:none;">
+          </div>
+
+          <div id="panelRoomManage" class="room-tab-panel" role="tabpanel" aria-labelledby="tabRoomManage" style="display:none;">
+            <span class="transport-badge" id="transportBadge">● เชื่อมต่อสดออนไลน์</span>
+            <p class="modal-sub" id="roomActiveHint">ส่งรหัสหรือลิงก์ด้านล่างให้เพื่อนเข้ามาชมพลุด้วยกันได้เลย</p>
+
+            <div class="room-code-box">
+              <span class="room-code-text" id="activeRoomCode">------</span>
+              <button type="button" class="btn-ghost" id="copyRoomBtn" style="padding:6px 12px;font-size:12px;">คัดลอกรหัส</button>
+            </div>
+
+            <div class="field-group">
+              <label class="field-label" for="activeNameInput">ชื่อเล่นของคุณ</label>
               <div class="name-row">
-                <input type="text" id="profilePinInput" class="glass-input" maxlength="16" placeholder="กรอก PIN เดิมหรือตั้งใหม่ (4+ ตัว)..." style="text-transform:uppercase;letter-spacing:0.12em;font-family:var(--mono-font);" />
-                <button type="button" class="btn-gold" id="applyPinBtn" style="white-space:nowrap;">ใช้รหัส</button>
+                <input type="text" id="activeNameInput" class="glass-input" maxlength="16" placeholder="เช่น มิน, บอล, ฟ้า..." />
+                <button type="button" class="btn-ghost" id="saveNameBtn" style="white-space:nowrap;">บันทึกชื่อ</button>
               </div>
-              <p class="pin-helper-text">ใช้ PIN หรือลิงก์เดิมเมื่อเปลี่ยนเครื่อง • เปลี่ยนชื่อได้โดยยังเป็นคนเดิม</p>
             </div>
-          </div>
 
-          <div class="row-actions">
-            <button type="button" class="btn-gold" id="copyLinkBtn">คัดลอกลิงก์ชวนเพื่อน</button>
-            <button type="button" class="btn-ghost" id="leaveRoomBtn">ออกจากห้อง</button>
+            <div class="pin-inline-box">
+              <div class="pin-inline-bar">
+                <button type="button" class="pin-code-pill pin-copy-pill" id="roomProfilePin" title="คลิกเพื่อคัดลอก PIN">PIN: ------</button>
+                <div class="pin-inline-actions">
+                  <button type="button" class="btn-ghost pin-mini-btn" id="togglePinEditBtn">เปลี่ยน PIN</button>
+                  <button type="button" class="btn-ghost pin-mini-btn" id="roomCopyPersonalLinkBtn">ลิงก์ข้ามเครื่อง</button>
+                </div>
+              </div>
+              <div class="pin-edit-row" id="pinEditRow" style="display:none;">
+                <div class="name-row">
+                  <input type="text" id="profilePinInput" class="glass-input" maxlength="16" placeholder="กรอก PIN เดิมหรือตั้งใหม่ (4+ ตัว)..." style="text-transform:uppercase;letter-spacing:0.12em;font-family:var(--mono-font);" />
+                  <button type="button" class="btn-gold" id="applyPinBtn" style="white-space:nowrap;">ใช้รหัส</button>
+                </div>
+                <p class="pin-helper-text">ใช้ PIN หรือลิงก์เดิมเมื่อเปลี่ยนเครื่อง • เปลี่ยนชื่อได้โดยยังเป็นคนเดิม</p>
+              </div>
+            </div>
+
+            <div class="row-actions">
+              <button type="button" class="btn-gold" id="copyLinkBtn">คัดลอกลิงก์ชวนเพื่อน</button>
+              <button type="button" class="btn-ghost btn-danger-ghost" id="leaveRoomBtn">ออกจากห้อง</button>
+            </div>
           </div>
         </div>
       </div>

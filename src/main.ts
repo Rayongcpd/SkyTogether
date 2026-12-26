@@ -645,8 +645,19 @@ function syncMoreMenuIndicators(): void {
   el.moreActiveDot.classList.toggle("visible", soundEnabled || playing);
 }
 
+function setActiveRoomTab(tab: "status" | "manage"): void {
+  const isStatus = tab === "status";
+  el.tabRoomStatus.classList.toggle("active", isStatus);
+  el.tabRoomStatus.setAttribute("aria-selected", String(isStatus));
+  el.tabRoomManage.classList.toggle("active", !isStatus);
+  el.tabRoomManage.setAttribute("aria-selected", String(!isStatus));
+  el.panelRoomStatus.style.display = isStatus ? "flex" : "none";
+  el.panelRoomManage.style.display = isStatus ? "none" : "flex";
+}
+
 function openRoomModal(): void {
   closeAllPopovers();
+  setActiveRoomTab("status");
   syncProfilePinUI(el, roomClient.getProfileKey());
   syncStatusControls(el, getActiveSelfStatus());
   syncRoomUI(el, roomClient.getState());
@@ -1619,6 +1630,9 @@ el.roomModal.addEventListener("click", (e) => {
   if (e.target === el.roomModal) el.roomModal.classList.remove("open");
 });
 
+el.tabRoomStatus.addEventListener("click", () => setActiveRoomTab("status"));
+el.tabRoomManage.addEventListener("click", () => setActiveRoomTab("manage"));
+
 el.tabCreate.addEventListener("click", () => {
   el.tabCreate.classList.add("active");
   el.tabJoin.classList.remove("active");
@@ -1682,14 +1696,17 @@ el.copyRoomBtn.addEventListener("click", () => {
   showToast(el, `คัดลอกรหัสห้อง ${code} แล้ว`);
 });
 
-el.copyLinkBtn.addEventListener("click", () => {
+function copyRoomInviteLink(): void {
   const code = roomClient.getState().code;
   if (!code) return;
   const url = new URL(window.location.href);
   url.searchParams.set("room", code);
   copyText(url.toString());
   showToast(el, "คัดลอกลิงก์ชวนเพื่อนแล้ว");
-});
+}
+
+el.quickCopyLinkBtn.addEventListener("click", copyRoomInviteLink);
+el.copyLinkBtn.addEventListener("click", copyRoomInviteLink);
 
 el.leaveRoomBtn.addEventListener("click", () => {
   roomClient.leaveRoom();
