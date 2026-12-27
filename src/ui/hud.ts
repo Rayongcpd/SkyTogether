@@ -18,6 +18,14 @@ import {
   formatStatusTimestampTh
 } from "../config/statuses";
 import type { SenderActivityEntry } from "../engine/senderActivity";
+import { computeWhisperDurationMs, type WhisperEntry } from "../engine/whisperHistory";
+
+export const LANTERN_TINT_LABELS: Record<LanternTint, string> = {
+  gold: "ทองอุ่น",
+  rose: "โรสโกลด์",
+  jade: "หยกมรกต",
+  shark: "น้องฉลาม 🦈"
+};
 
 export interface HudElements {
   stage: HTMLElement;
@@ -79,7 +87,15 @@ export interface HudElements {
   lanternBtn: HTMLButtonElement;
   lanternBtnLabel: HTMLElement;
   lanternCountBadge: HTMLElement;
+  lanternBackdrop: HTMLElement;
   lanternPopover: HTMLElement;
+  lanternTabs: HTMLElement;
+  tabLanternCompose: HTMLButtonElement;
+  tabLanternSaved: HTMLButtonElement;
+  lanternSavedTabCount: HTMLElement;
+  panelLanternCompose: HTMLElement;
+  lanternTintName: HTMLElement;
+  lanternCharCount: HTMLElement;
   moreMenuBtn: HTMLButtonElement;
   moreMenuPopover: HTMLElement;
   closeMoreMenuBtn: HTMLButtonElement;
@@ -98,9 +114,18 @@ export interface HudElements {
   showStudioPopover: HTMLElement;
   closeShowStudioBtn: HTMLButtonElement;
   whisperBtn: HTMLButtonElement;
+  whisperUnreadDot: HTMLElement;
   whisperStream: HTMLElement;
   whisperBar: HTMLElement;
+  whisperQuickChips: HTMLElement;
+  whisperHistoryBtn: HTMLButtonElement;
+  whisperHistoryDrawer: HTMLElement;
+  whisperHistoryTitle: HTMLElement;
+  clearWhisperHistoryBtn: HTMLButtonElement;
+  closeWhisperHistoryBtn: HTMLButtonElement;
+  whisperHistoryList: HTMLElement;
   whisperInput: HTMLInputElement;
+  whisperCharCount: HTMLElement;
   sendWhisperBtn: HTMLButtonElement;
   closeWhisperBtn: HTMLButtonElement;
   musicBtn: HTMLButtonElement;
@@ -236,7 +261,15 @@ export function getHudElements(): HudElements {
     lanternBtn: byId("lanternBtn"),
     lanternBtnLabel: byId("lanternBtnLabel"),
     lanternCountBadge: byId("lanternCountBadge"),
+    lanternBackdrop: byId("lanternBackdrop"),
     lanternPopover: byId("lanternPopover"),
+    lanternTabs: byId("lanternTabs"),
+    tabLanternCompose: byId("tabLanternCompose"),
+    tabLanternSaved: byId("tabLanternSaved"),
+    lanternSavedTabCount: byId("lanternSavedTabCount"),
+    panelLanternCompose: byId("panelLanternCompose"),
+    lanternTintName: byId("lanternTintName"),
+    lanternCharCount: byId("lanternCharCount"),
     moreMenuBtn: byId("moreMenuBtn"),
     moreMenuPopover: byId("moreMenuPopover"),
     closeMoreMenuBtn: byId("closeMoreMenuBtn"),
@@ -255,9 +288,18 @@ export function getHudElements(): HudElements {
     showStudioPopover: byId("showStudioPopover"),
     closeShowStudioBtn: byId("closeShowStudioBtn"),
     whisperBtn: byId("whisperBtn"),
+    whisperUnreadDot: byId("whisperUnreadDot"),
     whisperStream: byId("whisperStream"),
     whisperBar: byId("whisperBar"),
+    whisperQuickChips: byId("whisperQuickChips"),
+    whisperHistoryBtn: byId("whisperHistoryBtn"),
+    whisperHistoryDrawer: byId("whisperHistoryDrawer"),
+    whisperHistoryTitle: byId("whisperHistoryTitle"),
+    clearWhisperHistoryBtn: byId("clearWhisperHistoryBtn"),
+    closeWhisperHistoryBtn: byId("closeWhisperHistoryBtn"),
+    whisperHistoryList: byId("whisperHistoryList"),
     whisperInput: byId("whisperInput"),
+    whisperCharCount: byId("whisperCharCount"),
     sendWhisperBtn: byId("sendWhisperBtn"),
     closeWhisperBtn: byId("closeWhisperBtn"),
     musicBtn: byId("musicBtn"),
@@ -789,14 +831,26 @@ export function renderSavedLanterns(
   el: HudElements,
   lanterns: SavedLantern[],
   isSpecial: boolean,
-  onDelete: (id: string) => void
+  onDelete: (id: string) => void,
+  onSelect?: (id: string) => void
 ): void {
-  el.savedLanternsSection.style.display = isSpecial ? "flex" : "none";
+  el.lanternTabs.style.display = isSpecial ? "grid" : "none";
+  el.lanternSavedTabCount.textContent = `(${lanterns.length})`;
+  if (!isSpecial) {
+    el.savedLanternsSection.style.display = "none";
+    el.panelLanternCompose.style.display = "flex";
+    el.tabLanternCompose.classList.add("active");
+    el.tabLanternCompose.setAttribute("aria-selected", "true");
+    el.tabLanternSaved.classList.remove("active");
+    el.tabLanternSaved.setAttribute("aria-selected", "false");
+  }
   el.savedLanternsTitle.textContent = `โคมข้อความที่ฝากไว้ (${lanterns.length})`;
   el.lanternBtnLabel.textContent = "ปล่อยโคม";
   el.lanternCountBadge.textContent = String(lanterns.length);
   el.lanternCountBadge.style.display = isSpecial && lanterns.length > 0 ? "inline-flex" : "none";
   el.clearLanternsBtn.style.display = isSpecial && lanterns.length > 0 ? "inline-flex" : "none";
+  el.clearLanternsBtn.classList.remove("confirming");
+  el.clearLanternsBtn.textContent = "ล้างทั้งหมด";
 
   el.savedLanternsList.innerHTML = "";
   if (!isSpecial || lanterns.length === 0) {
@@ -816,6 +870,10 @@ export function renderSavedLanterns(
 
     const body = document.createElement("div");
     body.className = "saved-lantern-body";
+    if (onSelect) {
+      body.title = "แตะเพื่อดูโคมนี้บนท้องฟ้า";
+      body.addEventListener("click", () => onSelect(item.id));
+    }
 
     const text = document.createElement("div");
     text.className = "saved-lantern-text";
@@ -835,7 +893,10 @@ export function renderSavedLanterns(
     del.title = "ลบโคมข้อความนี้";
     del.setAttribute("aria-label", "ลบโคมข้อความนี้");
     del.textContent = "×";
-    del.addEventListener("click", () => onDelete(item.id));
+    del.addEventListener("click", (e) => {
+      e.stopPropagation();
+      onDelete(item.id);
+    });
 
     row.appendChild(dot);
     row.appendChild(body);
@@ -863,17 +924,29 @@ export function copyText(text: string): void {
   document.body.removeChild(ta);
 }
 
+function dismissWhisperBubble(bubble: HTMLElement): void {
+  if (bubble.dataset.leaving === "1") return;
+  bubble.dataset.leaving = "1";
+  bubble.classList.add("leaving");
+  window.setTimeout(() => bubble.remove(), 560);
+}
+
 export function spawnWhisperBubble(
   el: HudElements,
   text: string,
   senderName: string,
-  isSelf: boolean
+  isSelf: boolean,
+  onTap?: () => void
 ): void {
   const clean = text.trim().slice(0, 60);
   if (!clean) return;
 
   const bubble = document.createElement("div");
   bubble.className = isSelf ? "whisper-bubble self" : "whisper-bubble";
+  if (onTap) {
+    bubble.title = "แตะเพื่อตอบกระซิบ";
+    bubble.addEventListener("click", () => onTap());
+  }
 
   if (senderName) {
     const sender = document.createElement("span");
@@ -888,11 +961,98 @@ export function spawnWhisperBubble(
 
   el.whisperStream.appendChild(bubble);
 
-  while (el.whisperStream.children.length > 5) {
-    el.whisperStream.firstElementChild?.remove();
+  const maxBubbles = window.innerWidth < 720 ? 4 : 5;
+  const activeBubbles = Array.from(el.whisperStream.children).filter(
+    (node): node is HTMLElement => node instanceof HTMLElement && node.dataset.leaving !== "1"
+  );
+  while (activeBubbles.length > maxBubbles) {
+    const oldest = activeBubbles.shift();
+    if (oldest) dismissWhisperBubble(oldest);
   }
 
-  window.setTimeout(() => bubble.remove(), 6600);
+  const durationMs = computeWhisperDurationMs(clean);
+  window.setTimeout(() => dismissWhisperBubble(bubble), Math.max(1200, durationMs - 550));
+}
+
+function formatWhisperClock(ts: number): string {
+  try {
+    return new Intl.DateTimeFormat("th-TH", {
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false
+    }).format(new Date(ts));
+  } catch {
+    return "";
+  }
+}
+
+export function renderWhisperHistory(
+  el: HudElements,
+  entries: readonly WhisperEntry[],
+  onDelete?: (id: string) => void,
+  options?: { scrollToBottom?: boolean }
+): void {
+  const hasEntries = entries.length > 0;
+  el.whisperHistoryBtn.style.display = hasEntries ? "inline-flex" : "none";
+  el.whisperHistoryBtn.textContent = hasEntries ? `ล่าสุด (${entries.length})` : "ล่าสุด";
+  el.whisperHistoryTitle.textContent = `กระซิบล่าสุด (${entries.length})`;
+  el.clearWhisperHistoryBtn.style.display = hasEntries ? "inline-flex" : "none";
+  if (!hasEntries) {
+    el.clearWhisperHistoryBtn.classList.remove("confirming");
+    el.clearWhisperHistoryBtn.textContent = "ล้างทั้งหมด";
+    el.whisperHistoryDrawer.classList.remove("open");
+    el.whisperHistoryBtn.classList.remove("active");
+    el.whisperHistoryBtn.setAttribute("aria-expanded", "false");
+  }
+
+  el.whisperHistoryList.innerHTML = "";
+  entries.forEach((entry) => {
+    const row = document.createElement("div");
+    row.className = entry.isSelf ? "whisper-history-item self" : "whisper-history-item";
+
+    const body = document.createElement("div");
+    body.className = "whisper-history-body";
+
+    const meta = document.createElement("div");
+    meta.className = "whisper-history-meta";
+
+    const sender = document.createElement("span");
+    sender.className = "whisper-history-sender";
+    sender.textContent = entry.senderName || (entry.isSelf ? "ฉัน" : "เพื่อน");
+
+    const time = document.createElement("span");
+    time.className = "whisper-history-time";
+    time.textContent = formatWhisperClock(entry.timestamp);
+
+    meta.appendChild(sender);
+    meta.appendChild(time);
+
+    const text = document.createElement("div");
+    text.className = "whisper-history-text";
+    text.textContent = entry.text;
+
+    body.appendChild(meta);
+    body.appendChild(text);
+
+    const del = document.createElement("button");
+    del.type = "button";
+    del.className = "whisper-history-del";
+    del.title = "ลบข้อความนี้";
+    del.setAttribute("aria-label", "ลบข้อความนี้");
+    del.textContent = "×";
+    del.addEventListener("click", (e) => {
+      e.stopPropagation();
+      onDelete?.(entry.id);
+    });
+
+    row.appendChild(body);
+    row.appendChild(del);
+    el.whisperHistoryList.appendChild(row);
+  });
+
+  if (options?.scrollToBottom && el.whisperHistoryDrawer.classList.contains("open")) {
+    el.whisperHistoryList.scrollTop = el.whisperHistoryList.scrollHeight;
+  }
 }
 
 export function bindLanternTintSelector(onSelect: (tint: LanternTint) => void): void {

@@ -14,6 +14,7 @@ interface AmbientLantern {
 interface WishLantern {
   id?: string;
   persistent?: boolean;
+  pendingLocal?: boolean;
   x: number;
   y: number;
   vy: number;
@@ -23,6 +24,67 @@ interface WishLantern {
   senderName: string;
   tint: LanternTint;
   age: number;
+  boostTimer: number;
+}
+
+interface LanternSpark {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  life: number;
+  maxLife: number;
+  rgb: string;
+  size: number;
+}
+
+const MAX_LANTERN_SPARKS = 32;
+
+/**
+ * Wrap a lantern message label neatly into at most 2 lines so long Thai messages
+ * remain crisp and readable on narrow mobile screens.
+ */
+export function wrapLanternLabel(label: string, maxCharsPerLine: number): string[] {
+  const clean = label.trim().replace(/\s+/g, " ");
+  if (!clean) return [];
+  const limit = Math.max(6, Math.floor(maxCharsPerLine));
+  if (clean.length <= limit) return [clean];
+
+  // Try splitting near the limit at a space first
+  let splitIdx = clean.lastIndexOf(" ", limit);
+  if (splitIdx < Math.floor(limit * 0.45)) {
+    // Graceful character break for continuous Thai text without spaces
+    splitIdx = limit;
+  }
+
+  const line1 = clean.slice(0, splitIdx).trim();
+  const rest = clean.slice(splitIdx).trim();
+  if (!rest) return [line1];
+
+  if (rest.length <= limit) {
+    return [line1, rest];
+  }
+
+  const line2 = `${rest.slice(0, Math.max(1, limit - 1)).trimEnd()}…`;
+  return [line1, line2];
+}
+
+/**
+ * Clamp a message pill center X coordinate so it never clips off narrow viewports.
+ */
+export function clampPillCenterX(
+  anchorX: number,
+  pillWidth: number,
+  viewportWidth: number,
+  margin = 14
+): number {
+  const half = pillWidth / 2;
+  const minCenter = margin + half;
+  const maxCenter = viewportWidth - margin - half;
+  if (minCenter >= maxCenter) {
+    return viewportWidth / 2;
+  }
+  return Math.max(minCenter, Math.min(maxCenter, anchorX));
 }
 
 const TINT_STYLES: Record<LanternTint, { outer: string; paperTop: string; paperBot: string; border: string; glowRgb: string }> = {
@@ -59,8 +121,29 @@ const TINT_STYLES: Record<LanternTint, { outer: string; paperTop: string; paperB
 export class LanternsEngine {
   private ambient: AmbientLantern[] = [];
   private wishes: WishLantern[] = [];
+  private sparks: LanternSpark[] = [];
   private width = 1280;
   private horizonY = 490;
+
+  private emitSparks(x: number, y: number, rgb: string, count: number, burstSpeed = 18): void {
+    for (let i = 0; i < count; i++) {
+      if (this.sparks.length >= MAX_LANTERN_SPARKS) {
+        this.sparks.shift();
+      }
+      const angle = rand(-Math.PI * 0.85, -Math.PI * 0.15);
+      const speed = rand(burstSpeed * 0.4, burstSpeed);
+      this.sparks.push({
+        x: x + rand(-8, 8),
+        y: y + rand(-4, 6),
+        vx: Math.cos(angle) * speed * 0.8 + rand(-6, 6),
+        vy: Math.sin(angle) * speed - rand(4, 14),
+        life: 0,
+        maxLife: rand(0.75, 1.45),
+        rgb,
+        size: rand(1.1, 2.2)
+      });
+    }
+  }
 
   init(width: number, horizonY: number): void {
     this.width = width;
@@ -86,7 +169,7 @@ export class LanternsEngine {
     text: string,
     senderName = "",
     tint: LanternTint = "gold",
-    options?: { id?: string; persistent?: boolean; startY?: number; xNorm?: number }
+    options?: { id?: string; persistent?: boolean; pendingLocal?: boolean; startY?: number; xNorm?: number }
   ): void {
     const cleanText = text.trim().slice(0, 48);
     if (!cleanText) return;
@@ -97,24 +180,38 @@ export class LanternsEngine {
         existing.senderName = senderName.trim().slice(0, 18);
         existing.tint = tint;
         existing.persistent = options.persistent ?? existing.persistent;
+        existing.pendingLocal = false;
         return;
       }
     }
     const minX = this.width * 0.16;
     const maxX = this.width * 0.84;
+    const x =
+      options?.xNorm !== undefined
+        ? minX + options.xNorm * (maxX - minX)
+        : rand(this.width * 0.22, this.width * 0.78);
+    const y = options?.startY ?? (options?.pendingLocal ? this.horizonY - 6 : this.horizonY - 8);
+    const pendingLocal = Boolean(options?.pendingLocal);
+
     this.wishes.push({
       id: options?.id,
       persistent: options?.persistent,
-      x: options?.xNorm !== undefined ? minX + options.xNorm * (maxX - minX) : rand(this.width * 0.20, this.width * 0.80),
-      y: options?.startY ?? this.horizonY - 8,
+      pendingLocal,
+      x,
+      y,
       vy: options?.persistent ? rand(11, 16) : rand(19, 27),
       driftAmp: rand(12, 24),
       phase: Math.random() * Math.PI * 2,
       text: cleanText,
       senderName: senderName.trim().slice(0, 18),
       tint,
-      age: 0
+      age: 0,
+      boostTimer: pendingLocal ? 0.9 : 0
     });
+
+    if (options?.startY === undefined) {
+      this.emitSparks(x, y + 10, TINT_STYLES[tint].glowRgb, pendingLocal ? 6 : 5, 20);
+    }
   }
 
   /**
@@ -126,19 +223,41 @@ export class LanternsEngine {
     const visible = saved.slice(-MAX_SKY_LANTERNS);
     const keepIds = new Set(visible.map((s) => s.id));
 
-    // Remove deleted persistent lanterns (keep ephemeral local-only ones)
-    this.wishes = this.wishes.filter((w) => !w.persistent || (w.id && keepIds.has(w.id)));
+    // Adopt matching pendingLocal lanterns in place before pruning so newly released
+    // lanterns rise smoothly from the horizon without teleporting or duplicating.
+    const matchedIds = new Set<string>();
+    for (const item of visible) {
+      const byId = this.wishes.find((w) => w.id === item.id);
+      if (byId) {
+        byId.text = item.text;
+        byId.senderName = item.senderName;
+        byId.tint = item.tint;
+        byId.persistent = true;
+        byId.pendingLocal = false;
+        matchedIds.add(item.id);
+        continue;
+      }
+
+      const pendingMatch = this.wishes.find(
+        (w) => w.pendingLocal && !w.id && w.text === item.text && w.tint === item.tint
+      );
+      if (pendingMatch) {
+        pendingMatch.id = item.id;
+        pendingMatch.senderName = item.senderName;
+        pendingMatch.persistent = true;
+        pendingMatch.pendingLocal = false;
+        matchedIds.add(item.id);
+      }
+    }
+
+    // Remove deleted persistent lanterns (keep ephemeral local-only and pendingLocal ones)
+    this.wishes = this.wishes.filter(
+      (w) => !w.persistent || w.pendingLocal || (w.id && keepIds.has(w.id))
+    );
 
     const total = visible.length;
     visible.forEach((item, idx) => {
-      const existing = this.wishes.find((w) => w.id === item.id);
-      if (existing) {
-        existing.text = item.text;
-        existing.senderName = item.senderName;
-        existing.tint = item.tint;
-        existing.persistent = true;
-        return;
-      }
+      if (matchedIds.has(item.id)) return;
       // Stagger vertically & horizontally across the night sky so they never overlap
       const slotY = total === 1
         ? this.horizonY * 0.56
@@ -154,6 +273,71 @@ export class LanternsEngine {
     });
   }
 
+  /**
+   * Detect a tap on a floating wish lantern (body or message pill), boost its glow,
+   * emit gentle sparkles, and return its metadata.
+   */
+  handleTap(
+    x: number,
+    y: number,
+    timeSec: number
+  ): { id?: string; text: string; senderName: string; tint: LanternTint } | null {
+    const isMobile = this.width < 640;
+    for (let i = this.wishes.length - 1; i >= 0; i--) {
+      const wl = this.wishes[i];
+      const lx = wl.x + Math.sin(timeSec * 0.72 + wl.phase) * wl.driftAmp;
+      const ly = wl.y;
+      const scale = Math.max(0.62, 0.72 + (ly / this.horizonY) * 0.42);
+      const dx = x - lx;
+      const dy = y - ly;
+      const hitBody = dx * dx + dy * dy <= 36 * 36;
+
+      let hitPill = false;
+      if (wl.text) {
+        const label = wl.senderName ? `${wl.senderName}: ${wl.text}` : wl.text;
+        const lines = wrapLanternLabel(label, isMobile ? 24 : 38);
+        const estWidth = Math.min(this.width - 28, Math.max(84, (lines[0]?.length ?? 6) * 7.2 + 24));
+        const pillCenterX = clampPillCenterX(lx, estWidth, this.width, 14);
+        const pillTop = ly + 22 * scale - 6;
+        const pillBottom = pillTop + (lines.length > 1 ? 42 : 28) + 12;
+        hitPill =
+          x >= pillCenterX - estWidth / 2 - 8 &&
+          x <= pillCenterX + estWidth / 2 + 8 &&
+          y >= pillTop &&
+          y <= pillBottom;
+      }
+
+      if (hitBody || hitPill) {
+        wl.boostTimer = 1.6;
+        wl.y -= 4;
+        this.emitSparks(lx, ly + 8, TINT_STYLES[wl.tint].glowRgb, 8, 28);
+        return {
+          id: wl.id,
+          text: wl.text,
+          senderName: wl.senderName,
+          tint: wl.tint
+        };
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Bring a saved persistent lantern gently into the lower-center sky viewing band
+   * and highlight it with a warm pulse and soft sparkles.
+   */
+  spotlightLantern(id: string): boolean {
+    const wl = this.wishes.find((w) => w.id === id);
+    if (!wl) return false;
+    const minX = this.width * 0.28;
+    const maxX = this.width * 0.72;
+    wl.x = Math.max(minX, Math.min(maxX, this.width * 0.5 + rand(-36, 36)));
+    wl.y = this.horizonY * 0.72;
+    wl.boostTimer = 2.0;
+    this.emitSparks(wl.x, wl.y + 8, TINT_STYLES[wl.tint].glowRgb, 6, 24);
+    return true;
+  }
+
   update(dt: number): void {
     for (const l of this.ambient) {
       l.y -= l.vy * dt;
@@ -167,6 +351,12 @@ export class LanternsEngine {
       const wl = this.wishes[i];
       wl.age += dt;
       wl.y -= wl.vy * dt;
+      if (wl.boostTimer > 0) {
+        wl.boostTimer = Math.max(0, wl.boostTimer - dt);
+      }
+      if (wl.y < this.horizonY && wl.y > 0 && Math.random() < dt * 0.85 && this.sparks.length < MAX_LANTERN_SPARKS) {
+        this.emitSparks(wl.x, wl.y + 10, TINT_STYLES[wl.tint].glowRgb, 1, 10);
+      }
       if (wl.y < -92) {
         if (wl.persistent) {
           // Gently loop persistent lanterns back from the horizon so friends always see them
@@ -176,6 +366,19 @@ export class LanternsEngine {
           this.wishes.splice(i, 1);
         }
       }
+    }
+
+    for (let i = this.sparks.length - 1; i >= 0; i--) {
+      const s = this.sparks[i];
+      s.life += dt;
+      if (s.life >= s.maxLife) {
+        this.sparks.splice(i, 1);
+        continue;
+      }
+      s.x += s.vx * dt;
+      s.y += s.vy * dt;
+      s.vx *= 0.98;
+      s.vy -= 4 * dt;
     }
   }
 
@@ -221,25 +424,42 @@ export class LanternsEngine {
   }
 
   drawWishes(ctx: CanvasRenderingContext2D, timeSec: number): void {
+    // Draw gentle rising ember sparks behind/around wish lanterns
+    for (const s of this.sparks) {
+      const t = s.life / s.maxLife;
+      const alpha = (1 - t) * (1 - t) * 0.72;
+      if (alpha <= 0.01) continue;
+      ctx.fillStyle = `rgba(${s.rgb}, ${alpha.toFixed(3)})`;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, s.size * (1 - t * 0.45), 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    const isMobile = this.width < 640;
+
     for (const wl of this.wishes) {
       const lx = wl.x + Math.sin(timeSec * 0.72 + wl.phase) * wl.driftAmp;
       const ly = wl.y;
       const flick = 0.86 + 0.14 * Math.sin(timeSec * 4.5 + wl.phase);
       const scale = Math.max(0.62, 0.72 + (ly / this.horizonY) * 0.42);
       const style = TINT_STYLES[wl.tint];
+      const enterAlpha = wl.age < 0.65 ? Math.min(1, wl.age / 0.65) : 1;
+      const boost = wl.boostTimer > 0 ? Math.sin(Math.min(1, wl.boostTimer) * Math.PI) * 0.45 : 0;
 
       ctx.save();
+      ctx.globalAlpha = enterAlpha;
       ctx.translate(lx, ly);
       ctx.scale(scale, scale);
 
-      // Soft atmospheric halo
-      const halo = ctx.createRadialGradient(0, 2, 2, 0, 2, 52);
-      halo.addColorStop(0, `rgba(${style.glowRgb}, ${(0.58 * flick).toFixed(3)})`);
+      // Soft atmospheric halo (amplifies gently when tapped or spotlighted)
+      const haloRadius = 52 + boost * 28;
+      const halo = ctx.createRadialGradient(0, 2, 2, 0, 2, haloRadius);
+      halo.addColorStop(0, `rgba(${style.glowRgb}, ${Math.min(0.95, 0.58 * flick + boost * 0.45).toFixed(3)})`);
       halo.addColorStop(0.45, style.outer);
       halo.addColorStop(1, "rgba(0, 0, 0, 0)");
       ctx.fillStyle = halo;
       ctx.beginPath();
-      ctx.arc(0, 2, 52, 0, Math.PI * 2);
+      ctx.arc(0, 2, haloRadius, 0, Math.PI * 2);
       ctx.fill();
 
       // Rice-paper Yi Peng curved body (or adorable glowing shark lantern)
@@ -398,33 +618,48 @@ export class LanternsEngine {
       }
 
       ctx.restore();
+      ctx.restore();
 
-      // Delicate frosted message pill
+      // Crisp un-squished frosted message pill clamped inside viewport edges
       if (wl.text) {
         const label = wl.senderName ? `${wl.senderName}: ${wl.text}` : wl.text;
-        ctx.font = '400 12px "Sarabun", "Noto Sans Thai", sans-serif';
-        const tw = ctx.measureText(label).width;
-        const padX = 11;
-        const bx = -tw / 2 - padX;
-        const by = 20;
-        const bw = tw + padX * 2;
-        const bh = 23;
+        const fontSize = isMobile ? 11.5 : 12;
+        const lineHeight = isMobile ? 16 : 16.5;
+        const lines = wrapLanternLabel(label, isMobile ? 24 : 38);
 
-        ctx.fillStyle = "rgba(6, 14, 28, 0.64)";
-        ctx.strokeStyle = style.border;
-        ctx.lineWidth = 1;
+        ctx.save();
+        ctx.globalAlpha = enterAlpha;
+        ctx.font = `400 ${fontSize}px "Sarabun", "Noto Sans Thai", sans-serif`;
+        let maxLineW = 0;
+        for (const line of lines) {
+          const w = ctx.measureText(line).width;
+          if (w > maxLineW) maxLineW = w;
+        }
+        const padX = isMobile ? 10 : 11;
+        const padY = 5.5;
+        const bw = Math.min(this.width - 28, maxLineW + padX * 2);
+        const bh = lines.length * lineHeight + padY * 2;
+        const pillCenterX = clampPillCenterX(lx, bw, this.width, 14);
+        const bx = pillCenterX - bw / 2;
+        const by = ly + 22 * scale;
+
+        ctx.fillStyle = boost > 0.05 ? "rgba(10, 20, 38, 0.78)" : "rgba(6, 14, 28, 0.66)";
+        ctx.strokeStyle = boost > 0.05 ? `rgba(${style.glowRgb}, 0.88)` : style.border;
+        ctx.lineWidth = boost > 0.05 ? 1.35 : 1;
         ctx.beginPath();
-        ctx.roundRect(bx, by, bw, bh, 11.5);
+        ctx.roundRect(bx, by, bw, bh, Math.min(13, bh / 2));
         ctx.fill();
         ctx.stroke();
 
         ctx.fillStyle = "rgba(255, 244, 214, 0.96)";
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
-        ctx.fillText(label, 0, by + bh / 2 + 0.5);
+        lines.forEach((line, idx) => {
+          const textY = by + padY + lineHeight * (idx + 0.5) + 0.5;
+          ctx.fillText(line, pillCenterX, textY);
+        });
+        ctx.restore();
       }
-
-      ctx.restore();
     }
   }
 }

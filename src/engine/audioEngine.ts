@@ -485,4 +485,93 @@ export class AudioEngine {
       cheer.stop(now + 4.5);
     }
   }
+
+  /** Soft warm breeze swell + gentle rising two-note chime when releasing a lantern. */
+  playLanternRelease(): void {
+    if (!this.enabled) return;
+    const ac = this.ensureContext();
+    if (!ac || !this.pinkBuffer || !this.masterGain) return;
+    const now = ac.currentTime;
+
+    const breeze = ac.createBufferSource();
+    breeze.buffer = this.pinkBuffer;
+    const lp = ac.createBiquadFilter();
+    lp.type = "lowpass";
+    lp.frequency.setValueAtTime(280, now);
+    lp.frequency.linearRampToValueAtTime(620, now + 0.22);
+    lp.frequency.exponentialRampToValueAtTime(240, now + 0.46);
+    const bg = ac.createGain();
+    bg.gain.setValueAtTime(0.0001, now);
+    bg.gain.linearRampToValueAtTime(0.04, now + 0.14);
+    bg.gain.exponentialRampToValueAtTime(0.0001, now + 0.48);
+    breeze.connect(lp);
+    lp.connect(bg);
+    bg.connect(this.masterGain);
+    breeze.start(now);
+    breeze.stop(now + 0.5);
+
+    const notes = [
+      { f: 587.33, t: 0.0, d: 0.5 }, // D5
+      { f: 880.0, t: 0.11, d: 0.62 } // A5
+    ];
+    for (const note of notes) {
+      const osc = ac.createOscillator();
+      const g = ac.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(note.f, now + note.t);
+      g.gain.setValueAtTime(0.0001, now + note.t);
+      g.gain.linearRampToValueAtTime(0.045, now + note.t + 0.018);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + note.t + note.d);
+      osc.connect(g);
+      g.connect(this.masterGain);
+      osc.start(now + note.t);
+      osc.stop(now + note.t + note.d + 0.04);
+    }
+  }
+
+  /** Delicate bell shimmer when tapping or spotlighting a floating wish lantern. */
+  playLanternChime(): void {
+    if (!this.enabled) return;
+    const ac = this.ensureContext();
+    if (!ac || !this.masterGain) return;
+    const now = ac.currentTime;
+
+    const partials = [
+      { f: 1318.51, peak: 0.035, d: 0.45 }, // E6
+      { f: 1975.53, peak: 0.016, d: 0.34 }  // B6 soft overtone
+    ];
+    for (const p of partials) {
+      const osc = ac.createOscillator();
+      const g = ac.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(p.f, now);
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.linearRampToValueAtTime(p.peak, now + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + p.d);
+      osc.connect(g);
+      g.connect(this.masterGain);
+      osc.start(now);
+      osc.stop(now + p.d + 0.04);
+    }
+  }
+
+  /** Ultra-soft airy chime when a friend's whisper arrives. */
+  playWhisperChime(): void {
+    if (!this.enabled) return;
+    const ac = this.ensureContext();
+    if (!ac || !this.masterGain) return;
+    const now = ac.currentTime;
+
+    const osc = ac.createOscillator();
+    const g = ac.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(783.99, now); // G5
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(0.03, now + 0.015);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.35);
+    osc.connect(g);
+    g.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.38);
+  }
 }

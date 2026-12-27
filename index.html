@@ -60,6 +60,7 @@
           <button type="button" class="hud-btn hud-primary" id="whisperBtn" title="แชทกระซิบแบบลอยจางๆ (W)">
             <svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
             <span class="btn-label-sm-hide">กระซิบ</span>
+            <span class="whisper-unread-dot" id="whisperUnreadDot" aria-hidden="true"></span>
           </button>
 
           <button type="button" class="hud-btn icon-only more-menu-btn" id="moreMenuBtn" title="เมนูเพิ่มเติม" aria-label="เมนูเพิ่มเติม" aria-haspopup="menu" aria-expanded="false">
@@ -126,28 +127,48 @@
       </div>
     </div>
 
-    <!-- Wish Lantern Popover -->
-    <div class="popover" id="lanternPopover">
+    <!-- Mobile Bottom-Sheet Backdrop -->
+    <div class="sheet-backdrop" id="lanternBackdrop" aria-hidden="true"></div>
+
+    <!-- Wish Lantern Popover / Mobile Bottom Sheet -->
+    <div class="popover lantern-sheet" id="lanternPopover" role="dialog" aria-label="ปล่อยโคมข้อความขึ้นท้องฟ้า">
+      <div class="sheet-handle" aria-hidden="true"></div>
       <div class="popover-title">
         <span>ปล่อยโคมข้อความขึ้นท้องฟ้า</span>
-        <button type="button" class="btn-ghost" id="closeLanternBtn" style="padding:2px 8px;font-size:11px;">ปิด</button>
+        <button type="button" class="btn-ghost" id="closeLanternBtn" style="padding:3px 10px;font-size:11.5px;">ปิด</button>
       </div>
-      <div class="quick-chips" id="quickWishChips">
-        <button type="button" class="chip-btn" data-wish="ขอให้มีความสุขทุกวัน">มีความสุขทุกวัน</button>
-        <button type="button" class="chip-btn" data-wish="คิดถึงนะ ไว้ไปดูของจริงด้วยกัน">ไว้ไปดูด้วยกัน</button>
-        <button type="button" class="chip-btn" data-wish="ขอให้ปีนี้ใจดีกับเรานะ">ปีนี้ใจดีกับเรา</button>
-      </div>
-      <div class="tint-row">
-        <span class="tint-label">สีโคม:</span>
-        <button type="button" class="tint-dot active" data-tint="gold" style="background:linear-gradient(135deg,#ffc864,#ff9438);" title="ทองอุ่น"></button>
-        <button type="button" class="tint-dot" data-tint="rose" style="background:linear-gradient(135deg,#ff94b2,#e65a82);" title="โรสโกลด์"></button>
-        <button type="button" class="tint-dot" data-tint="jade" style="background:linear-gradient(135deg,#5cf5be,#28b88a);" title="หยกมรกต"></button>
-        <button type="button" class="tint-dot shark-tint" data-tint="shark" title="น้องฉลาม 🦈">🦈</button>
-      </div>
-      <input type="text" id="lanternInput" class="glass-input" maxlength="48" placeholder="พิมพ์ข้อความสั้นๆ ที่อยากฝากฟ้า..." />
-      <button type="button" class="btn-gold" id="sendLanternBtn">ปล่อยโคมลอย</button>
 
-      <div class="saved-lanterns-section" id="savedLanternsSection" style="display:none;">
+      <div class="modal-tabs lantern-tabs" id="lanternTabs" role="tablist" aria-label="โหมดโคมข้อความ" style="display:none;">
+        <button type="button" class="tab-btn active" id="tabLanternCompose" role="tab" aria-selected="true" aria-controls="panelLanternCompose">ปล่อยโคม</button>
+        <button type="button" class="tab-btn" id="tabLanternSaved" role="tab" aria-selected="false" aria-controls="savedLanternsSection">ที่ฝากไว้ <span id="lanternSavedTabCount">(0)</span></button>
+      </div>
+
+      <div class="lantern-panel" id="panelLanternCompose" role="tabpanel" aria-labelledby="tabLanternCompose">
+        <div class="tint-row">
+          <span class="tint-label">สีโคม:</span>
+          <button type="button" class="tint-dot active" data-tint="gold" style="background:linear-gradient(135deg,#ffc864,#ff9438);" title="ทองอุ่น" aria-label="สีทองอุ่น"></button>
+          <button type="button" class="tint-dot" data-tint="rose" style="background:linear-gradient(135deg,#ff94b2,#e65a82);" title="โรสโกลด์" aria-label="สีโรสโกลด์"></button>
+          <button type="button" class="tint-dot" data-tint="jade" style="background:linear-gradient(135deg,#5cf5be,#28b88a);" title="หยกมรกต" aria-label="สีหยกมรกต"></button>
+          <button type="button" class="tint-dot shark-tint" data-tint="shark" title="น้องฉลาม 🦈" aria-label="โคมน้องฉลาม">🦈</button>
+          <span class="tint-name-pill" id="lanternTintName">ทองอุ่น</span>
+        </div>
+
+        <div class="quick-chips wish-chips-scroll" id="quickWishChips">
+          <button type="button" class="chip-btn" data-wish="ขอให้มีความสุขทุกวัน">มีความสุขทุกวัน</button>
+          <button type="button" class="chip-btn" data-wish="คิดถึงนะ ไว้ไปดูของจริงด้วยกัน">ไว้ไปดูด้วยกัน</button>
+          <button type="button" class="chip-btn" data-wish="ขอให้ปีนี้ใจดีกับเรานะ">ปีนี้ใจดีกับเรา</button>
+          <button type="button" class="chip-btn" data-wish="ขอให้สมหวังทุกเรื่องนะ">ขอให้สมหวังนะ</button>
+          <button type="button" class="chip-btn" data-wish="ขอบคุณที่อยู่ข้างกันเสมอ">ขอบคุณที่อยู่ข้างกัน</button>
+        </div>
+
+        <div class="lantern-input-wrap">
+          <input type="text" id="lanternInput" class="glass-input lantern-input" maxlength="48" enterkeyhint="send" autocomplete="off" placeholder="พิมพ์ข้อความสั้นๆ ที่อยากฝากฟ้า..." />
+          <span class="char-counter" id="lanternCharCount">0/48</span>
+        </div>
+        <button type="button" class="btn-gold lantern-send-btn" id="sendLanternBtn" disabled>ปล่อยโคมลอย ✨</button>
+      </div>
+
+      <div class="saved-lanterns-section" id="savedLanternsSection" role="tabpanel" aria-labelledby="tabLanternSaved" style="display:none;">
         <div class="saved-lanterns-header">
           <span id="savedLanternsTitle">โคมข้อความที่ฝากไว้ (0)</span>
           <button type="button" class="text-link-btn" id="clearLanternsBtn" style="display:none;">ล้างทั้งหมด</button>
@@ -288,12 +309,35 @@
       </div>
     </div>
 
-    <!-- Ephemeral Whisper Stream & Compact Input Bar -->
+    <!-- Ephemeral Whisper Stream & Mobile-Friendly Composer -->
     <div class="whisper-stream" id="whisperStream" aria-live="polite"></div>
-    <div class="whisper-bar glass" id="whisperBar">
-      <input type="text" id="whisperInput" class="whisper-input" maxlength="60" placeholder="กระซิบข้อความสั้นๆ..." />
-      <button type="button" class="btn-gold whisper-send-btn" id="sendWhisperBtn">ส่ง</button>
-      <button type="button" class="btn-ghost whisper-close-btn" id="closeWhisperBtn" aria-label="ปิดแชทกระซิบ">×</button>
+    <div class="whisper-composer" id="whisperBar">
+      <div class="whisper-history-drawer glass" id="whisperHistoryDrawer" aria-label="ข้อความกระซิบล่าสุด">
+        <div class="whisper-history-header">
+          <span class="whisper-history-title" id="whisperHistoryTitle">กระซิบล่าสุด</span>
+          <div class="whisper-history-actions">
+            <button type="button" class="text-link-btn" id="clearWhisperHistoryBtn">ล้างทั้งหมด</button>
+            <button type="button" class="whisper-history-close" id="closeWhisperHistoryBtn" aria-label="ปิดประวัติกระซิบ">×</button>
+          </div>
+        </div>
+        <div class="whisper-history-list" id="whisperHistoryList"></div>
+      </div>
+      <div class="whisper-quick-row">
+        <div class="whisper-quick-chips" id="whisperQuickChips">
+          <button type="button" class="whisper-chip" data-whisper="สวยมาก ✨">สวยมาก ✨</button>
+          <button type="button" class="whisper-chip" data-whisper="คิดถึงนะ 🤍">คิดถึงนะ 🤍</button>
+          <button type="button" class="whisper-chip" data-whisper="ดูลูกนี้สิ 🎆">ดูลูกนี้สิ 🎆</button>
+          <button type="button" class="whisper-chip" data-whisper="ขออีกชุด!">ขออีกชุด!</button>
+          <button type="button" class="whisper-chip" data-whisper="ฝันดีนะ 🌙">ฝันดีนะ 🌙</button>
+        </div>
+        <button type="button" class="whisper-history-btn" id="whisperHistoryBtn" style="display:none;" aria-expanded="false" aria-controls="whisperHistoryDrawer">ล่าสุด</button>
+      </div>
+      <div class="whisper-input-pill glass">
+        <input type="text" id="whisperInput" class="whisper-input" maxlength="60" enterkeyhint="send" autocomplete="off" placeholder="กระซิบข้อความสั้นๆ..." />
+        <span class="char-counter whisper-char-count" id="whisperCharCount" style="display:none;">0/60</span>
+        <button type="button" class="btn-gold whisper-send-btn" id="sendWhisperBtn" disabled>ส่ง</button>
+        <button type="button" class="btn-ghost whisper-close-btn" id="closeWhisperBtn" aria-label="ปิดแชทกระซิบ">×</button>
+      </div>
     </div>
 
     <!-- Synced Countdown Overlay -->

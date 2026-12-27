@@ -25,6 +25,7 @@ import { SkyRenderer } from "./engine/skyRenderer";
 import { FireworksEngine } from "./engine/fireworksEngine";
 import { SenderActivityTracker } from "./engine/senderActivity";
 import { LanternsEngine } from "./engine/lanternsEngine";
+import { WhisperHistory } from "./engine/whisperHistory";
 import { SharkBuddyEngine } from "./engine/sharkBuddy";
 import { WaterRenderer } from "./engine/waterRenderer";
 import { WebGLEngine } from "./engine/webgl/webglEngine";
@@ -38,8 +39,10 @@ import {
   copyText,
   formatLocalTime,
   getHudElements,
+  LANTERN_TINT_LABELS,
   renderLauncherActivity,
   renderSavedLanterns,
+  renderWhisperHistory,
   showToast,
   spawnWhisperBubble,
   syncDockActiveStates,
@@ -157,6 +160,131 @@ let currentDestId: DestinationId = "rayong";
 let selectedShape: FireworkShape = "random";
 let selectedPalette: PaletteId = "mix";
 let selectedLanternTint: LanternTint = "gold";
+let clearLanternsConfirmTimer: number | null = null;
+let clearWhisperHistoryConfirmTimer: number | null = null;
+const whisperHistory = new WhisperHistory();
+
+function resetClearWhisperHistoryConfirm(): void {
+  if (clearWhisperHistoryConfirmTimer !== null) {
+    window.clearTimeout(clearWhisperHistoryConfirmTimer);
+    clearWhisperHistoryConfirmTimer = null;
+  }
+  el.clearWhisperHistoryBtn.classList.remove("confirming");
+  el.clearWhisperHistoryBtn.textContent = "ล้างทั้งหมด";
+}
+
+function handleDeleteWhisperEntry(id: string): void {
+  if (!whisperHistory.remove(id)) return;
+  resetClearWhisperHistoryConfirm();
+  refreshWhisperHistoryUI(false);
+}
+
+function refreshWhisperHistoryUI(scrollToBottom = false): void {
+  renderWhisperHistory(el, whisperHistory.getEntries(), handleDeleteWhisperEntry, {
+    scrollToBottom
+  });
+  el.whisperUnreadDot.classList.toggle("visible", whisperHistory.getUnreadCount() > 0);
+}
+
+function closeWhisperHistoryDrawer(): void {
+  resetClearWhisperHistoryConfirm();
+  el.whisperHistoryDrawer.classList.remove("open");
+  el.whisperHistoryBtn.classList.remove("active");
+  el.whisperHistoryBtn.setAttribute("aria-expanded", "false");
+}
+
+function isCompactMobile(): boolean {
+  return (
+    window.innerWidth <= 720 ||
+    (typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches)
+  );
+}
+
+function syncLanternComposeUI(): void {
+  const raw = el.lanternInput.value;
+  const len = raw.length;
+  el.lanternCharCount.textContent = `${len}/48`;
+  el.lanternCharCount.classList.toggle("near-limit", len >= 40);
+  el.sendLanternBtn.disabled = raw.trim().length === 0;
+  el.lanternTintName.textContent = LANTERN_TINT_LABELS[selectedLanternTint];
+}
+
+function syncWhisperComposeUI(): void {
+  const raw = el.whisperInput.value;
+  const len = raw.length;
+  const ready = raw.trim().length > 0;
+  el.whisperCharCount.textContent = `${len}/60`;
+  el.whisperCharCount.style.display = len >= 42 ? "inline" : "none";
+  el.whisperCharCount.classList.toggle("near-limit", len >= 54);
+  el.sendWhisperBtn.disabled = !ready;
+  el.sendWhisperBtn.classList.toggle("ready", ready);
+}
+
+function setLanternSheetTab(tab: "compose" | "saved"): void {
+  const isSpecial = Boolean(roomClient.getState().isSpecial);
+  const useSaved = isSpecial && tab === "saved";
+  el.tabLanternCompose.classList.toggle("active", !useSaved);
+  el.tabLanternCompose.setAttribute("aria-selected", String(!useSaved));
+  el.tabLanternSaved.classList.toggle("active", useSaved);
+  el.tabLanternSaved.setAttribute("aria-selected", String(useSaved));
+  el.panelLanternCompose.style.display = useSaved ? "none" : "flex";
+  el.savedLanternsSection.style.display = useSaved ? "flex" : "none";
+  if (!useSaved) {
+    resetClearLanternsConfirm();
+  }
+}
+
+function resetClearLanternsConfirm(): void {
+  if (clearLanternsConfirmTimer !== null) {
+    window.clearTimeout(clearLanternsConfirmTimer);
+    clearLanternsConfirmTimer = null;
+  }
+  el.clearLanternsBtn.classList.remove("confirming");
+  el.clearLanternsBtn.textContent = "ล้างทั้งหมด";
+}
+
+function setLanternSheetOpen(open: boolean, tab?: "compose" | "saved"): void {
+  el.lanternPopover.classList.toggle("open", open);
+  el.lanternBackdrop.classList.toggle("open", open);
+  el.lanternBtn.classList.toggle("active", open);
+  if (open) {
+    syncLanternComposeUI();
+    setLanternSheetTab(tab ?? "compose");
+    if (!isCompactMobile() && (tab ?? "compose") === "compose") {
+      el.lanternInput.focus();
+    }
+  } else {
+    resetClearLanternsConfirm();
+    el.lanternInput.blur();
+  }
+  updateKeyboardOffset();
+}
+
+function openWhisperForReply(): void {
+  if (!el.whisperBar.classList.contains("open")) {
+    closeAllPopovers();
+    setWhisperBarOpen(true);
+  }
+  el.whisperInput.focus();
+}
+
+function sendWhisperMessage(rawText: string, options?: { keepFocus?: boolean }): void {
+  const text = rawText.trim().slice(0, 60);
+  if (!text) return;
+  const sender = roomClient.getState().code ? getMyName() : "";
+  whisperHistory.record(text, sender || "ฉัน", true, true);
+  refreshWhisperHistoryUI(true);
+  spawnWhisperBubble(el, text, sender || "ฉัน", true, openWhisperForReply);
+  if (roomClient.getState().code) {
+    roomClient.sendWhisper(text);
+  }
+  closeWhisperHistoryDrawer();
+  el.whisperInput.value = "";
+  syncWhisperComposeUI();
+  if (options?.keepFocus) {
+    el.whisperInput.focus();
+  }
+}
 let autoShowActive = false;
 let nextAutoAt = 0;
 let countdownActive = false;
@@ -258,6 +386,13 @@ function setWhisperBarOpen(open: boolean): void {
   el.whisperBar.classList.toggle("open", open);
   el.stage.classList.toggle("whisper-open", open);
   el.whisperBtn.classList.toggle("active", open);
+  if (open) {
+    whisperHistory.markRead();
+    refreshWhisperHistoryUI(false);
+    syncWhisperComposeUI();
+  } else {
+    closeWhisperHistoryDrawer();
+  }
   updateKeyboardOffset();
 }
 
@@ -503,6 +638,9 @@ const roomClient = new RoomClient(
           el.joinCodeInput.value = "";
         }
         hasShownInitialLanternToast = false;
+        whisperHistory.clear();
+        resetClearWhisperHistoryConfirm();
+        refreshWhisperHistoryUI(false);
         senderActivity.clear();
         clearLauncherActivity(el.launcherActivity);
         if (launcherExpiryTimer !== null) {
@@ -633,10 +771,24 @@ const roomClient = new RoomClient(
   },
   onLanternsUpdated: (saved, initial, isSpecial) => {
     lanterns.syncPersistentLanterns(isSpecial ? saved : []);
-    renderSavedLanterns(el, saved, isSpecial, (id) => {
-      roomClient.deleteLantern(id);
-      showToast(el, "ลบโคมข้อความแล้ว");
-    });
+    resetClearLanternsConfirm();
+    renderSavedLanterns(
+      el,
+      saved,
+      isSpecial,
+      (id) => {
+        roomClient.deleteLantern(id);
+        showToast(el, "ลบโคมข้อความแล้ว");
+      },
+      (id) => {
+        if (lanterns.spotlightLantern(id)) {
+          audio.playLanternChime();
+          setLanternSheetOpen(false);
+        } else {
+          showToast(el, "โคมนี้ยังไม่ได้ลอยขึ้นมาบนท้องฟ้า");
+        }
+      }
+    );
     if (isSpecial && initial && !hasShownInitialLanternToast && saved.length > 0) {
       hasShownInitialLanternToast = true;
       showToast(el, `มีโคมข้อความฝากไว้ ${saved.length} ดวงบนท้องฟ้า ✨`);
@@ -662,7 +814,11 @@ const roomClient = new RoomClient(
     }
   },
   onWhisper: (payload) => {
-    spawnWhisperBubble(el, payload.text, payload.senderName, false);
+    const barOpen = el.whisperBar.classList.contains("open");
+    whisperHistory.record(payload.text, payload.senderName, false, barOpen);
+    refreshWhisperHistoryUI(true);
+    audio.playWhisperChime();
+    spawnWhisperBubble(el, payload.text, payload.senderName, false, openWhisperForReply);
   },
   onToast: (msg) => showToast(el, msg)
   }
@@ -734,7 +890,7 @@ function closeAllPopovers(): void {
   el.moreMenuPopover.classList.remove("open");
   el.moreMenuBtn.classList.remove("active");
   el.moreMenuBtn.setAttribute("aria-expanded", "false");
-  el.lanternPopover.classList.remove("open");
+  setLanternSheetOpen(false);
   el.settingsPopover.classList.remove("open");
   el.showStudioPopover.classList.remove("open");
   el.musicPopover.classList.remove("open");
@@ -1424,18 +1580,29 @@ function handleCanvasPointerDown(e: PointerEvent): void {
   const x = e.clientX - rect.left;
   const rawY = e.clientY - rect.top;
 
-  // Close open dock trays or overflow menu cleanly when clicking on the sky/water
+  // Close open popovers/sheets cleanly without firing an accidental firework
   if (
+    el.lanternPopover.classList.contains("open") ||
+    el.settingsPopover.classList.contains("open") ||
+    el.showStudioPopover.classList.contains("open") ||
+    el.musicPopover.classList.contains("open") ||
     el.moreMenuPopover.classList.contains("open") ||
     el.destPopover.classList.contains("open") ||
     el.fireworkPopover.classList.contains("open") ||
     el.reactionPopover.classList.contains("open")
   ) {
     closeAllPopovers();
+    return;
   }
 
   // Allow tapping / petting the interactive Shark Buddy without firing a firework
   if (settings.sharkBuddy && sharkBuddy.handleTap(x, rawY)) {
+    return;
+  }
+
+  // Allow tapping floating wish lanterns to boost their glow & play a soft chime
+  if (lanterns.handleTap(x, rawY, timeSec)) {
+    audio.playLanternChime();
     return;
   }
 
@@ -1515,12 +1682,14 @@ el.lanternBtn.addEventListener("click", () => {
   const willOpen = !el.lanternPopover.classList.contains("open");
   closeAllPopovers();
   if (willOpen) {
-    el.lanternPopover.classList.add("open");
-    el.lanternInput.focus();
+    setLanternSheetOpen(true, "compose");
   }
 });
 
-el.closeLanternBtn.addEventListener("click", () => el.lanternPopover.classList.remove("open"));
+el.closeLanternBtn.addEventListener("click", () => setLanternSheetOpen(false));
+el.lanternBackdrop.addEventListener("click", () => setLanternSheetOpen(false));
+el.tabLanternCompose.addEventListener("click", () => setLanternSheetTab("compose"));
+el.tabLanternSaved.addEventListener("click", () => setLanternSheetTab("saved"));
 
 el.showStudioBtn.addEventListener("click", () => {
   const willOpen = !el.showStudioPopover.classList.contains("open");
@@ -1539,20 +1708,14 @@ function toggleWhisperBar(): void {
   closeAllPopovers();
   if (willOpen) {
     setWhisperBarOpen(true);
-    el.whisperInput.focus();
+    if (!isCompactMobile()) {
+      el.whisperInput.focus();
+    }
   }
 }
 
 function handleSendWhisper(): void {
-  const text = el.whisperInput.value.trim().slice(0, 60);
-  if (!text) return;
-  const sender = roomClient.getState().code ? getMyName() : "";
-  spawnWhisperBubble(el, text, sender || "ฉัน", true);
-  if (roomClient.getState().code) {
-    roomClient.sendWhisper(text);
-  }
-  el.whisperInput.value = "";
-  el.whisperInput.focus();
+  sendWhisperMessage(el.whisperInput.value, { keepFocus: !isCompactMobile() });
 }
 
 el.whisperBtn.addEventListener("click", toggleWhisperBar);
@@ -1561,10 +1724,49 @@ el.closeWhisperBtn.addEventListener("click", () => {
   el.whisperInput.blur();
 });
 el.sendWhisperBtn.addEventListener("click", handleSendWhisper);
+el.whisperInput.addEventListener("input", syncWhisperComposeUI);
 el.whisperInput.addEventListener("focus", () => window.setTimeout(updateKeyboardOffset, 120));
 el.whisperInput.addEventListener("blur", () => window.setTimeout(updateKeyboardOffset, 120));
 el.whisperInput.addEventListener("keydown", (e) => {
   if (e.key === "Enter") handleSendWhisper();
+});
+
+el.whisperQuickChips.querySelectorAll<HTMLButtonElement>(".whisper-chip").forEach((chip) => {
+  chip.addEventListener("click", () => {
+    const text = chip.dataset.whisper || "";
+    if (!text) return;
+    sendWhisperMessage(text, { keepFocus: false });
+  });
+});
+
+el.whisperHistoryBtn.addEventListener("click", () => {
+  const willOpen = !el.whisperHistoryDrawer.classList.contains("open");
+  if (willOpen) {
+    el.whisperHistoryDrawer.classList.add("open");
+    el.whisperHistoryBtn.classList.add("active");
+    el.whisperHistoryBtn.setAttribute("aria-expanded", "true");
+    el.whisperHistoryList.scrollTop = el.whisperHistoryList.scrollHeight;
+  } else {
+    closeWhisperHistoryDrawer();
+  }
+});
+
+el.closeWhisperHistoryBtn.addEventListener("click", closeWhisperHistoryDrawer);
+
+el.clearWhisperHistoryBtn.addEventListener("click", () => {
+  if (!el.clearWhisperHistoryBtn.classList.contains("confirming")) {
+    el.clearWhisperHistoryBtn.classList.add("confirming");
+    el.clearWhisperHistoryBtn.textContent = "ยืนยันล้าง?";
+    if (clearWhisperHistoryConfirmTimer !== null) {
+      window.clearTimeout(clearWhisperHistoryConfirmTimer);
+    }
+    clearWhisperHistoryConfirmTimer = window.setTimeout(resetClearWhisperHistoryConfirm, 3500);
+    return;
+  }
+  resetClearWhisperHistoryConfirm();
+  whisperHistory.clear();
+  refreshWhisperHistoryUI(false);
+  showToast(el, "ล้างประวัติกระซิบแล้ว");
 });
 
 // Music & Beat-Sync Popover
@@ -1638,12 +1840,16 @@ el.studioCountdownBtn.addEventListener("click", () => startCountdown(5, selected
 el.quickWishChips.querySelectorAll<HTMLButtonElement>(".chip-btn").forEach((chip) => {
   chip.addEventListener("click", () => {
     el.lanternInput.value = chip.dataset.wish || "";
-    el.lanternInput.focus();
+    syncLanternComposeUI();
+    if (!isCompactMobile()) {
+      el.lanternInput.focus();
+    }
   });
 });
 
 bindLanternTintSelector((tint) => {
   selectedLanternTint = tint;
+  syncLanternComposeUI();
 });
 
 function getMyName(): string {
@@ -1659,27 +1865,46 @@ function handleSendLantern(): void {
   const roomState = roomClient.getState();
   const isSpecial = Boolean(roomState.isSpecial);
   const sender = roomState.code ? getMyName() : "";
-  lanterns.spawnWish(text, sender, selectedLanternTint, { persistent: isSpecial });
+  lanterns.spawnWish(text, sender, selectedLanternTint, {
+    persistent: isSpecial,
+    pendingLocal: isSpecial
+  });
+  audio.playLanternRelease();
   sharkBuddy.reactToLantern();
   if (roomState.code) {
     roomClient.sendLantern(text, selectedLanternTint);
   }
   el.lanternInput.value = "";
-  el.lanternPopover.classList.remove("open");
+  syncLanternComposeUI();
+  setLanternSheetOpen(false);
   if (isSpecial) {
     showToast(el, "ปล่อยโคมและฝากข้อความไว้ให้เพื่อนเห็นแล้ว ✨");
   }
 }
 
 el.sendLanternBtn.addEventListener("click", handleSendLantern);
+el.lanternInput.addEventListener("input", syncLanternComposeUI);
+el.lanternInput.addEventListener("focus", () => window.setTimeout(updateKeyboardOffset, 120));
+el.lanternInput.addEventListener("blur", () => window.setTimeout(updateKeyboardOffset, 120));
 el.lanternInput.addEventListener("keydown", (e) => {
   if (e.key === "Enter") handleSendLantern();
 });
 
 el.clearLanternsBtn.addEventListener("click", () => {
+  if (!el.clearLanternsBtn.classList.contains("confirming")) {
+    el.clearLanternsBtn.classList.add("confirming");
+    el.clearLanternsBtn.textContent = "ยืนยันล้างทั้งหมด?";
+    if (clearLanternsConfirmTimer !== null) window.clearTimeout(clearLanternsConfirmTimer);
+    clearLanternsConfirmTimer = window.setTimeout(resetClearLanternsConfirm, 3500);
+    return;
+  }
+  resetClearLanternsConfirm();
   roomClient.clearLanterns();
   showToast(el, "ล้างโคมข้อความทั้งหมดแล้ว");
 });
+
+syncLanternComposeUI();
+syncWhisperComposeUI();
 
 // Settings popover
 el.settingsBtn.addEventListener("click", () => {
@@ -1977,8 +2202,7 @@ window.addEventListener("keydown", (e) => {
       const willOpen = !el.lanternPopover.classList.contains("open");
       closeAllPopovers();
       if (willOpen) {
-        el.lanternPopover.classList.add("open");
-        el.lanternInput.focus();
+        setLanternSheetOpen(true, "compose");
       }
       break;
     }
