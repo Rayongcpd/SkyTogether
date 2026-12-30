@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 // @ts-expect-error ESM server helper without separate .d.ts
-import { createReverseGeocoder, formatPlaceNameFromNominatim } from "../server/geocode.mjs";
+import { createReverseGeocoder, formatPlaceNameFromBigDataCloud, formatPlaceNameFromNominatim } from "../server/geocode.mjs";
 import {
   formatDistanceTh,
   formatVisitTimeRange,
@@ -35,10 +35,23 @@ describe("location helpers and reverse geocoder", () => {
       })
     ).toBe("ป่าตอง, กะทู้");
 
+    expect(
+      formatPlaceNameFromNominatim({
+        address: { town: "สุโขทัย", province: "จังหวัดสุโขทัย" }
+      })
+    ).toBe("จังหวัดสุโขทัย");
+
+    expect(
+      formatPlaceNameFromBigDataCloud({
+        locality: "ตำบลบ่อยาง",
+        principalSubdivision: "จังหวัดสงขลา"
+      })
+    ).toBe("ตำบลบ่อยาง, จังหวัดสงขลา");
+
     expect(formatPlaceNameFromNominatim(null)).toBe("");
   });
 
-  it("caches reverse geocoding per grid cell and degrades gracefully on error", async () => {
+  it("caches reverse geocoding per grid cell, falls back to BigDataCloud, and degrades gracefully on error", async () => {
     const fetchMock = vi.fn(async () =>
       new Response(
         JSON.stringify({ address: { suburb: "พระนคร", province: "กรุงเทพมหานคร" } }),
@@ -52,6 +65,27 @@ describe("location helpers and reverse geocoder", () => {
     expect(first).toBe("พระนคร, กรุงเทพมหานคร");
     expect(second).toBe("พระนคร, กรุงเทพมหานคร");
     expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    const fallbackFetch = vi.fn(async (url: string) => {
+      if (url.includes("nominatim.openstreetmap.org")) {
+        return new Response("rate limited", { status: 429 });
+      }
+      return new Response(
+        JSON.stringify({
+          locality: "ตำบลบ่อยาง",
+          principalSubdivision: "จังหวัดสงขลา"
+        }),
+        { status: 200 }
+      );
+    });
+    const fallbackGeocoder = createReverseGeocoder({ fetchImpl: fallbackFetch });
+    expect(await fallbackGeocoder.reverseGeocode(7.206, 100.5919)).toBe(
+      "ตำบลบ่อยาง, จังหวัดสงขลา"
+    );
+    expect(await fallbackGeocoder.reverseGeocode(7.2061, 100.5919)).toBe(
+      "ตำบลบ่อยาง, จังหวัดสงขลา"
+    );
+    expect(fallbackFetch).toHaveBeenCalledTimes(2);
 
     const failingFetch = vi.fn(async () => new Response("rate limited", { status: 429 }));
     const failingGeocoder = createReverseGeocoder({ fetchImpl: failingFetch });

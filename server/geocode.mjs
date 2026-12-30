@@ -8,6 +8,29 @@ function truncatePlaceName(raw) {
   return cleanPart(raw).slice(0, MAX_PLACE_NAME_LEN);
 }
 
+function stripProvincePrefix(raw) {
+  return cleanPart(raw).replace(/^(จังหวัด|จ\.)\s*/i, "").trim().toLowerCase();
+}
+
+function combineAreaRegion(area, region) {
+  const cleanArea = cleanPart(area);
+  const cleanRegion = cleanPart(region);
+
+  if (cleanArea && cleanRegion) {
+    const areaKey = stripProvincePrefix(cleanArea);
+    const regionKey = stripProvincePrefix(cleanRegion);
+    if (areaKey && areaKey === regionKey) {
+      return truncatePlaceName(
+        cleanRegion.length >= cleanArea.length ? cleanRegion : cleanArea
+      );
+    }
+    return truncatePlaceName(`${cleanArea}, ${cleanRegion}`);
+  }
+  if (cleanArea) return truncatePlaceName(cleanArea);
+  if (cleanRegion) return truncatePlaceName(cleanRegion);
+  return "";
+}
+
 /**
  * Format a compact Thai/English neighborhood/district/province label from an OSM Nominatim reverse-geocode payload.
  */
@@ -32,16 +55,8 @@ export function formatPlaceNameFromNominatim(data) {
     const area = areaCandidates.map(cleanPart).find(Boolean) ?? "";
     const region = regionCandidates.map(cleanPart).find(Boolean) ?? "";
 
-    if (area && region) {
-      const areaLower = area.toLowerCase();
-      const regionLower = region.toLowerCase();
-      if (areaLower === regionLower) {
-        return truncatePlaceName(area);
-      }
-      return truncatePlaceName(`${area}, ${region}`);
-    }
-    if (area) return truncatePlaceName(area);
-    if (region) return truncatePlaceName(region);
+    const combined = combineAreaRegion(area, region);
+    if (combined) return combined;
   }
 
   const displayName = cleanPart(data.display_name);
@@ -55,12 +70,23 @@ export function formatPlaceNameFromNominatim(data) {
 }
 
 /**
- * Free server-side reverse geocoder powered by OpenStreetMap Nominatim with grid-cell caching and in-flight dedup.
+ * Format a compact Thai/English locality/province label from a BigDataCloud reverse-geocode payload.
+ */
+export function formatPlaceNameFromBigDataCloud(data) {
+  if (!data || typeof data !== "object") return "";
+  const area = cleanPart(data.locality) || cleanPart(data.city);
+  const region = cleanPart(data.principalSubdivision) || cleanPart(data.city);
+  return combineAreaRegion(area, region);
+}
+
+/**
+ * Free server-side reverse geocoder powered by OpenStreetMap Nominatim with BigDataCloud fallback,
+ * grid-cell caching, and in-flight deduplication.
  */
 export function createReverseGeocoder(options = {}) {
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
   const cacheTtlMs = options.cacheTtlMs ?? 24 * 60 * 60 * 1000;
-  const timeoutMs = options.timeoutMs ?? 3500;
+  const timeoutMs = options.timeoutMs ?? 6000;
   const maxCacheSize = options.maxCacheSize ?? 500;
   const userAgent = options.userAgent ?? "SkyTogether/1.0 (https://skytogether.onrender.com)";
 
@@ -75,6 +101,27 @@ export function createReverseGeocoder(options = {}) {
       if (oldestKey !== undefined) cache.delete(oldestKey);
     }
     cache.set(key, { value, expiresAt: Date.now() + cacheTtlMs });
+  }
+
+  async function fetchJsonWithTimeout(url, headers = {}) {
+    const controller = typeof AbortController === "function" ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+    if (timer && typeof timer.unref === "function") timer.unref();
+    try {
+      const res = await fetchImpl(url, {
+        headers: {
+          Accept: "application/json",
+          ...headers
+        },
+        ...(controller ? { signal: controller.signal } : {})
+      });
+      if (!res || !res.ok) return null;
+      return await res.json();
+    } catch {
+      return null;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
   }
 
   async function reverseGeocode(lat, lng) {
@@ -96,33 +143,32 @@ export function createReverseGeocoder(options = {}) {
     if (existingPromise) return existingPromise;
 
     const promise = (async () => {
-      const controller = typeof AbortController === "function" ? new AbortController() : null;
-      const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
-      if (timer && typeof timer.unref === "function") timer.unref();
       try {
-        const url =
+        const nominatimUrl =
           `https://nominatim.openstreetmap.org/reverse?format=jsonv2` +
           `&lat=${encodeURIComponent(latNum)}` +
           `&lon=${encodeURIComponent(lngNum)}` +
           `&zoom=14&addressdetails=1&accept-language=th,en`;
-        const res = await fetchImpl(url, {
-          headers: {
-            "User-Agent": userAgent,
-            Accept: "application/json"
-          },
-          ...(controller ? { signal: controller.signal } : {})
+        const nominatimData = await fetchJsonWithTimeout(nominatimUrl, {
+          "User-Agent": userAgent
         });
-        if (!res || !res.ok) return "";
-        const data = await res.json();
-        const placeName = formatPlaceNameFromNominatim(data);
+        let placeName = formatPlaceNameFromNominatim(nominatimData);
+
+        if (!placeName) {
+          const bdcUrl =
+            `https://api.bigdatacloud.net/data/reverse-geocode-client` +
+            `?latitude=${encodeURIComponent(latNum)}` +
+            `&longitude=${encodeURIComponent(lngNum)}` +
+            `&localityLanguage=th`;
+          const bdcData = await fetchJsonWithTimeout(bdcUrl);
+          placeName = formatPlaceNameFromBigDataCloud(bdcData);
+        }
+
         if (placeName) {
           setCache(key, placeName);
         }
         return placeName;
-      } catch {
-        return "";
       } finally {
-        if (timer) clearTimeout(timer);
         inflight.delete(key);
       }
     })();

@@ -208,10 +208,14 @@ export function createRoomManager(options = {}) {
   let lastHydratedAt = 0;
   let hydratePromise = null;
 
-  /** @type {Map<string, { code: string, destinationId: string, updatedAt: number, members: Map<string, { id: string, name: string, ws: any, clientId: string, profileId: string }>, lanterns: Array<{ id: string, text: string, tint: string, senderName: string, createdAt: number }>, statuses: Map<string, { profileId: string, name: string, emoji: string, text: string, updatedAt: number }>, presence: Map<string, { profileId: string, name: string, lastSeenAt: number }>, cleanupTimer: any }>} */
+  /** @type {Map<string, { code: string, destinationId: string, updatedAt: number, members: Map<string, { id: string, name: string, ws: any, clientId: string, profileId: string }>, lanterns: Array<{ id: string, text: string, tint: string, senderName: string, createdAt: number }>, statuses: Map<string, { profileId: string, name: string, emoji: string, text: string, updatedAt: number }>, presence: Map<string, { profileId: string, name: string, lastSeenAt: number }>, locations: Map<string, any>, locationHistory: Array<any>, cleanupTimer: any }>} */
   const rooms = new Map();
   /** @type {WeakMap<any, { code: string, memberId: string }>} */
   const socketMeta = new WeakMap();
+  const activeBackfills = new Set();
+  const failedBackfillAt = new Map();
+  const BACKFILL_FAIL_COOLDOWN_MS = 5 * 60 * 1000;
+  const BACKFILL_MAX_CELLS = 8;
 
   function isSpecialCode(code) {
     return Boolean(specialCode && code === specialCode);
@@ -449,6 +453,12 @@ export function createRoomManager(options = {}) {
           persistState();
           hydrated = true;
           lastHydratedAt = Date.now();
+          if (typeof reverseGeocode === "function") {
+            const specialRoom = rooms.get(specialCode);
+            if (specialRoom) {
+              void backfillMissingPlaceNames(specialRoom);
+            }
+          }
         }
       } finally {
         hydratePromise = null;
@@ -590,6 +600,109 @@ export function createRoomManager(options = {}) {
         placeName: entry.placeName ?? "",
         recordedAt: entry.recordedAt
       }));
+  }
+
+  function hasMissingPlaceNames(room) {
+    for (const loc of room.locations.values()) {
+      if (!loc.placeName) return true;
+    }
+    for (const entry of room.locationHistory) {
+      if (!entry.placeName) return true;
+    }
+    return false;
+  }
+
+  async function backfillMissingPlaceNames(room) {
+    if (!room || typeof reverseGeocode !== "function") return;
+    if (!hasMissingPlaceNames(room)) return;
+    const roomCode = room.code;
+    if (activeBackfills.has(roomCode)) return;
+    activeBackfills.add(roomCode);
+
+    try {
+      const now = Date.now();
+      /** @type {Map<string, { lat: number, lng: number }>} */
+      const cellsToResolve = new Map();
+      const collect = (lat, lng, placeName) => {
+        if (placeName || cellsToResolve.size >= BACKFILL_MAX_CELLS) return;
+        const key = `${lat.toFixed(3)},${lng.toFixed(3)}`;
+        if (cellsToResolve.has(key)) return;
+        const failedAt = failedBackfillAt.get(key) ?? 0;
+        if (failedAt && now - failedAt < BACKFILL_FAIL_COOLDOWN_MS) return;
+        cellsToResolve.set(key, { lat, lng });
+      };
+
+      for (const loc of room.locations.values()) {
+        collect(loc.lat, loc.lng, loc.placeName);
+      }
+      for (const entry of room.locationHistory) {
+        collect(entry.lat, entry.lng, entry.placeName);
+      }
+      if (cellsToResolve.size === 0) return;
+
+      const special = isSpecialCode(roomCode);
+      let anyChanged = false;
+
+      for (const [cellKey, { lat, lng }] of cellsToResolve.entries()) {
+        let resolvedPlace = "";
+        try {
+          resolvedPlace = sanitizePlaceName(await reverseGeocode(lat, lng));
+        } catch {
+          resolvedPlace = "";
+        }
+        if (!resolvedPlace) {
+          failedBackfillAt.set(cellKey, Date.now());
+          continue;
+        }
+        failedBackfillAt.delete(cellKey);
+
+        const liveRoom = rooms.get(roomCode);
+        if (!liveRoom) return;
+
+        /** @type {Array<Promise<unknown>>} */
+        const writes = [];
+        for (const loc of liveRoom.locations.values()) {
+          if (loc.placeName) continue;
+          if (haversineMeters(loc.lat, loc.lng, lat, lng) < HISTORY_DEDUP_MIN_METERS) {
+            loc.placeName = resolvedPlace;
+            anyChanged = true;
+            if (special && store?.upsertLocation) {
+              writes.push(Promise.resolve(store.upsertLocation(roomCode, loc)));
+            }
+          }
+        }
+        for (const entry of liveRoom.locationHistory) {
+          if (entry.placeName) continue;
+          if (haversineMeters(entry.lat, entry.lng, lat, lng) < HISTORY_DEDUP_MIN_METERS) {
+            entry.placeName = resolvedPlace;
+            anyChanged = true;
+            if (special && store?.updateLocationHistoryPlaceName) {
+              writes.push(
+                Promise.resolve(
+                  store.updateLocationHistoryPlaceName(roomCode, entry.id, resolvedPlace)
+                )
+              );
+            }
+          }
+        }
+        if (writes.length > 0) {
+          await Promise.allSettled(writes);
+        }
+      }
+
+      const liveRoom = rooms.get(roomCode);
+      if (anyChanged && liveRoom) {
+        if (special) persistState();
+        broadcast(liveRoom, {
+          type: "locations_updated",
+          locations: serializeLocations(liveRoom),
+          locationHistory: serializeLocationHistory(liveRoom),
+          updatedBy: null
+        });
+      }
+    } finally {
+      activeBackfills.delete(roomCode);
+    }
   }
 
   function touchPresence(room, profileId, name, options = {}) {
@@ -882,6 +995,10 @@ export function createRoomManager(options = {}) {
         statePayload.joinedName = cleanName;
       }
       broadcast(room, statePayload, memberId);
+    }
+
+    if (typeof reverseGeocode === "function" && hasMissingPlaceNames(room)) {
+      void backfillMissingPlaceNames(room);
     }
   }
 
@@ -1337,11 +1454,17 @@ export function createRoomManager(options = {}) {
         }
 
         room.updatedAt = now;
+        /** @type {Array<Promise<unknown>>} */
+        const initialWrites = [];
         if (special) {
           persistState();
-          store?.upsertLocation?.(room.code, record);
-          if (historyEntry) {
-            store?.insertLocationHistory?.(room.code, historyEntry);
+          if (store?.upsertLocation) {
+            initialWrites.push(Promise.resolve(store.upsertLocation(room.code, record)));
+          }
+          if (historyEntry && store?.insertLocationHistory) {
+            initialWrites.push(
+              Promise.resolve(store.insertLocationHistory(room.code, historyEntry))
+            );
           }
         }
 
@@ -1361,19 +1484,28 @@ export function createRoomManager(options = {}) {
           const profileIdSnapshot = member.profileId;
           const historyIdSnapshot = historyEntry?.id ?? null;
           Promise.resolve(reverseGeocode(lat, lng))
-            .then((resolvedRaw) => {
+            .then(async (resolvedRaw) => {
               const resolvedPlace = sanitizePlaceName(resolvedRaw);
               if (!resolvedPlace) return;
+              if (initialWrites.length > 0) {
+                await Promise.allSettled(initialWrites);
+              }
               const liveRoom = rooms.get(roomCodeSnapshot);
               if (!liveRoom) return;
 
               let changed = false;
               const latest = liveRoom.locations.get(profileIdSnapshot);
-              if (latest && latest.updatedAt === now) {
+              if (
+                latest &&
+                (latest.updatedAt === now ||
+                  (!latest.placeName &&
+                    haversineMeters(latest.lat, latest.lng, lat, lng) <
+                      REUSE_PLACE_NAME_MAX_METERS))
+              ) {
                 latest.placeName = resolvedPlace;
                 changed = true;
                 if (isSpecialCode(roomCodeSnapshot)) {
-                  store?.upsertLocation?.(roomCodeSnapshot, latest);
+                  await Promise.resolve(store?.upsertLocation?.(roomCodeSnapshot, latest));
                 }
               }
 
@@ -1385,10 +1517,12 @@ export function createRoomManager(options = {}) {
                   targetHistory.placeName = resolvedPlace;
                   changed = true;
                   if (isSpecialCode(roomCodeSnapshot)) {
-                    store?.updateLocationHistoryPlaceName?.(
-                      roomCodeSnapshot,
-                      historyIdSnapshot,
-                      resolvedPlace
+                    await Promise.resolve(
+                      store?.updateLocationHistoryPlaceName?.(
+                        roomCodeSnapshot,
+                        historyIdSnapshot,
+                        resolvedPlace
+                      )
                     );
                   }
                 }

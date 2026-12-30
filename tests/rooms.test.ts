@@ -1454,4 +1454,121 @@ describe("Watch Together room manager", () => {
     expect(deletedLocations).toContain(profileId);
     expect(deletedHistory).toContain(profileId);
   });
+
+  it("awaits initial store writes before geocoded updates and backfills empty placeNames on hydrate", async () => {
+    const callOrder: string[] = [];
+    const mockStore = {
+      async loadRoom() {
+        return {
+          destinationId: "rayong",
+          lanterns: [],
+          statuses: [],
+          presence: [],
+          locations: [
+            {
+              profileId: "pid-m",
+              name: "M.Pharan",
+              lat: 7.206,
+              lng: 100.5919,
+              accuracy: 20,
+              placeName: "",
+              updatedAt: Date.now() - 60_000
+            }
+          ],
+          locationHistory: [
+            {
+              id: "hist-empty",
+              profileId: "pid-m",
+              name: "M.Pharan",
+              lat: 7.206,
+              lng: 100.5919,
+              accuracy: 20,
+              placeName: "",
+              recordedAt: Date.now() - 60_000
+            }
+          ]
+        };
+      },
+      async saveDestination() {},
+      async insertLantern() {},
+      async upsertLanterns() {},
+      async deleteLantern() {},
+      async clearLanterns() {},
+      async upsertStatus() {},
+      async deleteStatus() {},
+      async upsertPresence() {},
+      async deletePresence() {},
+      async upsertLocation(_code: string, loc: { profileId: string; placeName: string }) {
+        if (loc.profileId !== "pid-m") {
+          callOrder.push(`upsert:${loc.placeName}`);
+          if (!loc.placeName) {
+            await new Promise((r) => setTimeout(r, 15));
+            callOrder.push("upsert-empty-done");
+          }
+        } else {
+          callOrder.push(`backfill-loc:${loc.placeName}`);
+        }
+      },
+      async deleteLocation() {},
+      async insertLocationHistory(_code: string, entry: { placeName: string }) {
+        callOrder.push(`insert:${entry.placeName}`);
+        await new Promise((r) => setTimeout(r, 15));
+        callOrder.push("insert-done");
+      },
+      async updateLocationHistoryPlaceName(_code: string, id: string, placeName: string) {
+        callOrder.push(`patch:${id}:${placeName}`);
+      },
+      async deleteLocationHistory() {}
+    };
+
+    const manager = createRoomManager({
+      specialRoomCode: "PHR999",
+      store: mockStore,
+      cleanupGraceMs: 0,
+      reverseGeocode: async (lat: number) =>
+        lat < 10 ? "ตำบลบ่อยาง, จังหวัดสงขลา" : "จังหวัดสุโขทัย"
+    });
+
+    await new Promise((r) => setTimeout(r, 40));
+    expect(manager.getRoom("PHR999")?.locations[0].placeName).toBe("ตำบลบ่อยาง, จังหวัดสงขลา");
+    expect(manager.getRoom("PHR999")?.locationHistory[0].placeName).toBe(
+      "ตำบลบ่อยาง, จังหวัดสงขลา"
+    );
+    expect(callOrder).toContain("backfill-loc:ตำบลบ่อยาง, จังหวัดสงขลา");
+    expect(callOrder).toContain("patch:hist-empty:ตำบลบ่อยาง, จังหวัดสงขลา");
+
+    callOrder.length = 0;
+    const user = makeFakeSocket();
+    manager.handleMessage(
+      user,
+      JSON.stringify({
+        type: "join_room",
+        code: "PHR999",
+        name: "P.Pharan",
+        clientId: "p-dev",
+        profileKey: "5678"
+      })
+    );
+    await new Promise((r) => setTimeout(r, 15));
+
+    manager.handleMessage(
+      user,
+      JSON.stringify({
+        type: "update_location",
+        lat: 17.006,
+        lng: 99.826,
+        accuracy: 15
+      })
+    );
+    await new Promise((r) => setTimeout(r, 50));
+
+    const emptyUpsertDoneIdx = callOrder.indexOf("upsert-empty-done");
+    const insertDoneIdx = callOrder.indexOf("insert-done");
+    const geocodedUpsertIdx = callOrder.indexOf("upsert:จังหวัดสุโขทัย");
+    const patchIdx = callOrder.findIndex((c) => c.startsWith("patch:") && c.endsWith("จังหวัดสุโขทัย"));
+    expect(emptyUpsertDoneIdx).toBeGreaterThan(-1);
+    expect(insertDoneIdx).toBeGreaterThan(-1);
+    expect(geocodedUpsertIdx).toBeGreaterThan(emptyUpsertDoneIdx);
+    expect(patchIdx).toBeGreaterThan(insertDoneIdx);
+  });
 });
