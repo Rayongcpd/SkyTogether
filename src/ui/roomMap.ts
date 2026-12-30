@@ -1,6 +1,12 @@
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { formatStatusTimestampTh } from "../config/statuses";
+import {
+  formatClockHm,
+  formatVisitTimeRange,
+  groupLocationHistory,
+  type LocationHistoryDayGroup
+} from "../services/locationService";
 import type { LocationHistoryEntry, MemberLocation, MemberStatus, RoomState } from "../types";
 
 export type GpsStatusKind = "idle" | "loading" | "ok" | "error";
@@ -134,6 +140,7 @@ export function createRoomMapController(elements: RoomMapElements): RoomMapContr
   const colorMap = new Map<string, string>();
   const memberMarkerMap = new Map<string, L.Marker>();
   const historyMarkerMap = new Map<string, L.CircleMarker>();
+  const expandedGroupIds = new Set<string>();
 
   function setSubView(view: "live" | "history", onLiveReady?: () => void): void {
     subView = view;
@@ -277,7 +284,14 @@ export function createRoomMapController(elements: RoomMapElements): RoomMapContr
     });
     elements.historyFilters.appendChild(allBtn);
 
-    people.forEach((name, profileId) => {
+    const sortedPeople = Array.from(people.entries()).sort(([idA], [idB]) => {
+      const aSelf = Boolean(state.profileId && idA === state.profileId);
+      const bSelf = Boolean(state.profileId && idB === state.profileId);
+      if (aSelf !== bSelf) return aSelf ? 1 : -1;
+      return 0;
+    });
+
+    sortedPeople.forEach(([profileId, name]) => {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = `map-filter-chip${selectedProfileId === profileId ? " active" : ""}`;
@@ -291,9 +305,21 @@ export function createRoomMapController(elements: RoomMapElements): RoomMapContr
     });
   }
 
-  function renderHistoryList(state: RoomState, filtered: LocationHistoryEntry[]): void {
+  function flyToHistoryEntry(entry: LocationHistoryEntry): void {
+    setSubView("live", () => {
+      if (!map) return;
+      const nextZoom = Math.max(map.getZoom(), 14);
+      map.flyTo([entry.lat, entry.lng], nextZoom, { duration: 0.45 });
+      const marker = historyMarkerMap.get(entry.id);
+      if (marker) {
+        window.setTimeout(() => marker.openPopup(), 260);
+      }
+    });
+  }
+
+  function renderHistoryList(state: RoomState, dayGroups: LocationHistoryDayGroup[]): void {
     elements.historyList.innerHTML = "";
-    if (!filtered.length) {
+    if (!dayGroups.length) {
       const empty = document.createElement("div");
       empty.className = "map-empty-note";
       empty.textContent = "ยังไม่มีประวัติการเข้าเว็บที่บันทึกไว้";
@@ -301,65 +327,135 @@ export function createRoomMapController(elements: RoomMapElements): RoomMapContr
       return;
     }
 
-    filtered.forEach((entry) => {
-      const isSelf = Boolean(state.profileId && entry.profileId === state.profileId);
-      const color = getProfileColor(entry.profileId, state.profileId, colorMap);
-      const formatted = formatStatusTimestampTh(entry.recordedAt);
+    dayGroups.forEach((dayGroup) => {
+      const groupEl = document.createElement("div");
+      groupEl.className = "map-history-day-group";
 
-      const row = document.createElement("button");
-      row.type = "button";
-      row.className = "map-history-item";
+      const header = document.createElement("div");
+      header.className = "map-history-day-header";
 
-      const dot = document.createElement("span");
-      dot.className = "map-history-dot";
-      dot.style.background = color;
-      row.appendChild(dot);
+      const dayLabel = document.createElement("span");
+      dayLabel.className = "map-history-day-label";
+      dayLabel.textContent = dayGroup.dayLabel;
+      header.appendChild(dayLabel);
 
-      const body = document.createElement("div");
-      body.className = "map-history-body";
+      const dayCount = document.createElement("span");
+      dayCount.className = "map-history-day-count";
+      dayCount.textContent = `${dayGroup.visits.length} รายการ`;
+      header.appendChild(dayCount);
 
-      const top = document.createElement("div");
-      top.className = "map-history-top";
+      groupEl.appendChild(header);
 
-      const name = document.createElement("span");
-      name.className = "map-history-name";
-      name.textContent = entry.name + (isSelf ? " (ฉัน)" : "");
-      top.appendChild(name);
+      const timeline = document.createElement("div");
+      timeline.className = "map-history-timeline";
 
-      const time = document.createElement("time");
-      time.className = "map-history-time";
-      time.dateTime = new Date(entry.recordedAt).toISOString();
-      time.title = formatted.full;
-      time.textContent = formatted.relative ? `${formatted.relative} · ${formatted.primary}` : formatted.primary;
-      top.appendChild(time);
+      dayGroup.visits.forEach((visit) => {
+        const isSelf = Boolean(state.profileId && visit.profileId === state.profileId);
+        const color = getProfileColor(visit.profileId, state.profileId, colorMap);
+        const timeRange = formatVisitTimeRange(visit.firstAt, visit.lastAt);
+        const newestFormatted = formatStatusTimestampTh(visit.lastAt);
 
-      const place = document.createElement("div");
-      place.className = "map-history-place";
-      place.textContent = entry.placeName || formatCoords(entry.lat, entry.lng);
+        const node = document.createElement("div");
+        node.className = "map-history-node";
 
-      body.appendChild(top);
-      body.appendChild(place);
-      row.appendChild(body);
+        const dot = document.createElement("span");
+        dot.className = "map-history-dot";
+        dot.style.background = color;
+        node.appendChild(dot);
 
-      const chevron = document.createElement("span");
-      chevron.className = "map-history-go";
-      chevron.setAttribute("aria-hidden", "true");
-      chevron.textContent = "›";
-      row.appendChild(chevron);
+        const card = document.createElement("div");
+        card.className = "map-history-card";
 
-      row.addEventListener("click", () => {
-        setSubView("live", () => {
-          if (!map) return;
-          const nextZoom = Math.max(map.getZoom(), 14);
-          map.flyTo([entry.lat, entry.lng], nextZoom, { duration: 0.45 });
-          const marker = historyMarkerMap.get(entry.id);
-          if (marker) {
-            window.setTimeout(() => marker.openPopup(), 260);
-          }
+        const mainBtn = document.createElement("button");
+        mainBtn.type = "button";
+        mainBtn.className = "map-history-card-main";
+
+        const topRow = document.createElement("div");
+        topRow.className = "map-history-top";
+
+        const place = document.createElement("span");
+        place.className = "map-history-place";
+        place.textContent = visit.placeName || formatCoords(visit.lat, visit.lng);
+        topRow.appendChild(place);
+
+        const time = document.createElement("time");
+        time.className = "map-history-time";
+        time.dateTime = new Date(visit.lastAt).toISOString();
+        time.title = newestFormatted.full;
+        time.textContent = timeRange;
+        topRow.appendChild(time);
+
+        const metaRow = document.createElement("div");
+        metaRow.className = "map-history-meta-row";
+
+        const name = document.createElement("span");
+        name.className = "map-history-name";
+        name.textContent = visit.name + (isSelf ? " (ฉัน)" : "");
+        metaRow.appendChild(name);
+
+        const chevron = document.createElement("span");
+        chevron.className = "map-history-go";
+        chevron.setAttribute("aria-hidden", "true");
+        chevron.textContent = "›";
+        metaRow.appendChild(chevron);
+
+        mainBtn.appendChild(topRow);
+        mainBtn.appendChild(metaRow);
+        mainBtn.addEventListener("click", () => {
+          const targetEntry = visit.entries[0];
+          if (targetEntry) flyToHistoryEntry(targetEntry);
         });
+        card.appendChild(mainBtn);
+
+        if (visit.count > 1) {
+          const isExpanded = expandedGroupIds.has(visit.id);
+          const repeatRow = document.createElement("div");
+          repeatRow.className = "map-history-repeat-row";
+
+          const toggleBtn = document.createElement("button");
+          toggleBtn.type = "button";
+          toggleBtn.className = `map-history-repeat-btn${isExpanded ? " expanded" : ""}`;
+          toggleBtn.setAttribute("aria-expanded", String(isExpanded));
+          toggleBtn.textContent = `เข้า ${visit.count} ครั้ง ${isExpanded ? "▴" : "▾"}`;
+          toggleBtn.addEventListener("click", () => {
+            if (expandedGroupIds.has(visit.id)) {
+              expandedGroupIds.delete(visit.id);
+            } else {
+              expandedGroupIds.add(visit.id);
+            }
+            if (latestState) {
+              const filtered = selectedProfileId
+                ? latestState.locationHistory.filter((item) => item.profileId === selectedProfileId)
+                : latestState.locationHistory;
+              renderHistoryList(latestState, groupLocationHistory(filtered));
+            }
+          });
+          repeatRow.appendChild(toggleBtn);
+
+          if (isExpanded) {
+            const chips = document.createElement("div");
+            chips.className = "map-history-times-chips";
+            visit.entries.forEach((entry) => {
+              const chip = document.createElement("button");
+              chip.type = "button";
+              chip.className = "map-history-time-chip";
+              chip.title = formatStatusTimestampTh(entry.recordedAt).full;
+              chip.textContent = formatClockHm(entry.recordedAt);
+              chip.addEventListener("click", () => flyToHistoryEntry(entry));
+              chips.appendChild(chip);
+            });
+            repeatRow.appendChild(chips);
+          }
+
+          card.appendChild(repeatRow);
+        }
+
+        node.appendChild(card);
+        timeline.appendChild(node);
       });
 
-      elements.historyList.appendChild(row);
+      groupEl.appendChild(timeline);
+      elements.historyList.appendChild(groupEl);
     });
   }
 
@@ -467,14 +563,18 @@ export function createRoomMapController(elements: RoomMapElements): RoomMapContr
 
   function renderAll(state: RoomState): void {
     latestState = state;
-    elements.historyCount.textContent =
-      state.locationHistory.length > 0 ? `(${state.locationHistory.length})` : "";
+    const allDayGroups = groupLocationHistory(state.locationHistory);
+    const totalGroupedCount = allDayGroups.reduce((sum, d) => sum + d.visits.length, 0);
+    elements.historyCount.textContent = totalGroupedCount > 0 ? `(${totalGroupedCount})` : "";
     const filteredHistory = selectedProfileId
       ? state.locationHistory.filter((item) => item.profileId === selectedProfileId)
       : state.locationHistory;
+    const filteredDayGroups = selectedProfileId
+      ? groupLocationHistory(filteredHistory)
+      : allDayGroups;
     renderMemberCards(state);
     renderHistoryFilters(state);
-    renderHistoryList(state, filteredHistory);
+    renderHistoryList(state, filteredDayGroups);
     if (map) {
       renderMapLayers(state, filteredHistory);
     }
@@ -538,6 +638,7 @@ export function createRoomMapController(elements: RoomMapElements): RoomMapContr
       colorMap.clear();
       memberMarkerMap.clear();
       historyMarkerMap.clear();
+      expandedGroupIds.clear();
       historyLineLayer?.clearLayers();
       historyDotsLayer?.clearLayers();
       memberMarkersLayer?.clearLayers();

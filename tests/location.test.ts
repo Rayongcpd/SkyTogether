@@ -1,7 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 // @ts-expect-error ESM server helper without separate .d.ts
 import { createReverseGeocoder, formatPlaceNameFromNominatim } from "../server/geocode.mjs";
-import { formatDistanceTh, haversineMeters, requestBrowserLocation } from "../src/services/locationService";
+import {
+  formatDistanceTh,
+  formatVisitTimeRange,
+  groupLocationHistory,
+  haversineMeters,
+  requestBrowserLocation
+} from "../src/services/locationService";
 
 describe("location helpers and reverse geocoder", () => {
   it("formats compact place names from Nominatim payloads", () => {
@@ -98,5 +104,96 @@ describe("location helpers and reverse geocoder", () => {
     if (!denied.ok) {
       expect(denied.code).toBe("denied");
     }
+  });
+
+  it("groups repeated same-place visits per day and formats time ranges", () => {
+    const now = new Date(2026, 11, 30, 21, 50, 0).getTime();
+    const t = (day: number, hour: number, min: number) =>
+      new Date(2026, 11, day, hour, min, 0).getTime();
+
+    expect(formatVisitTimeRange(t(30, 21, 27), t(30, 21, 27))).toBe("21:27");
+    expect(formatVisitTimeRange(t(30, 21, 27), t(30, 21, 40))).toBe("21:27 – 21:40");
+
+    const groups = groupLocationHistory(
+      [
+        {
+          id: "p1-b",
+          profileId: "p1",
+          name: "P.Pharan",
+          lat: 17.006,
+          lng: 99.826,
+          accuracy: 20,
+          placeName: "สุโขทัย, จังหวัดสุโขทัย",
+          recordedAt: t(30, 21, 40)
+        },
+        {
+          id: "p2-a",
+          profileId: "p2",
+          name: "M.Pharan",
+          lat: 13.7563,
+          lng: 100.5018,
+          accuracy: 25,
+          placeName: "พระนคร, กรุงเทพมหานคร",
+          recordedAt: t(30, 21, 32)
+        },
+        {
+          id: "p1-a",
+          profileId: "p1",
+          name: "P.Pharan",
+          lat: 17.0062,
+          lng: 99.8261,
+          accuracy: 18,
+          placeName: "สุโขทัย, จังหวัดสุโขทัย",
+          recordedAt: t(30, 21, 27)
+        },
+        {
+          id: "p1-moved",
+          profileId: "p1",
+          name: "P.Pharan",
+          lat: 16.8211,
+          lng: 100.2659,
+          accuracy: 30,
+          placeName: "เมืองพิษณุโลก, พิษณุโลก",
+          recordedAt: t(30, 18, 10)
+        },
+        {
+          id: "p1-yest",
+          profileId: "p1",
+          name: "P.Pharan",
+          lat: 17.006,
+          lng: 99.826,
+          accuracy: 22,
+          placeName: "สุโขทัย, จังหวัดสุโขทัย",
+          recordedAt: t(29, 20, 0)
+        },
+        {
+          id: "p1-older",
+          profileId: "p1",
+          name: "P.Pharan",
+          lat: 17.006,
+          lng: 99.826,
+          accuracy: 22,
+          placeName: "สุโขทัย, จังหวัดสุโขทัย",
+          recordedAt: t(28, 9, 15)
+        }
+      ],
+      now
+    );
+
+    expect(groups.map((g) => g.dayLabel)).toEqual(["วันนี้", "เมื่อวาน", "28 ธ.ค."]);
+    expect(groups[0].visits).toHaveLength(3);
+    expect(groups[0].visits[0]).toMatchObject({
+      profileId: "p1",
+      count: 2,
+      firstAt: t(30, 21, 27),
+      lastAt: t(30, 21, 40)
+    });
+    expect(groups[0].visits[0].entries.map((e) => e.id)).toEqual(["p1-b", "p1-a"]);
+    expect(groups[0].visits[1]).toMatchObject({ profileId: "p2", count: 1 });
+    expect(groups[0].visits[2]).toMatchObject({
+      profileId: "p1",
+      placeName: "เมืองพิษณุโลก, พิษณุโลก",
+      count: 1
+    });
   });
 });

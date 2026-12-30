@@ -1,6 +1,157 @@
+import type { LocationHistoryEntry } from "../types";
+
 export type BrowserLocationResult =
   | { ok: true; lat: number; lng: number; accuracy: number | null }
   | { ok: false; code: "unavailable" | "denied" | "timeout" | "error"; message: string };
+
+export interface GroupedLocationVisit {
+  id: string;
+  profileId: string;
+  name: string;
+  lat: number;
+  lng: number;
+  placeName: string;
+  firstAt: number;
+  lastAt: number;
+  count: number;
+  entries: LocationHistoryEntry[];
+}
+
+export interface LocationHistoryDayGroup {
+  dayKey: string;
+  dayLabel: string;
+  visits: GroupedLocationVisit[];
+}
+
+const TH_MONTHS_SHORT = [
+  "ม.ค.",
+  "ก.พ.",
+  "มี.ค.",
+  "เม.ย.",
+  "พ.ค.",
+  "มิ.ย.",
+  "ก.ค.",
+  "ส.ค.",
+  "ก.ย.",
+  "ต.ค.",
+  "พ.ย.",
+  "ธ.ค."
+];
+
+function pad2(n: number): string {
+  return String(n).padStart(2, "0");
+}
+
+function getLocalDayKey(date: Date): string {
+  return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
+}
+
+function startOfLocalDay(date: Date): number {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+}
+
+function formatDayLabelTh(date: Date, now: number): string {
+  const nowDate = new Date(now);
+  const diffDays = Math.round((startOfLocalDay(nowDate) - startOfLocalDay(date)) / 86_400_000);
+  if (diffDays === 0) return "วันนี้";
+  if (diffDays === 1) return "เมื่อวาน";
+  return `${date.getDate()} ${TH_MONTHS_SHORT[date.getMonth()]}`;
+}
+
+export function formatClockHm(ts: number): string {
+  if (!Number.isFinite(ts)) return "";
+  const date = new Date(ts);
+  return `${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
+}
+
+export function formatVisitTimeRange(firstAt: number, lastAt: number): string {
+  const first = formatClockHm(firstAt);
+  const last = formatClockHm(lastAt);
+  if (!first) return last;
+  if (!last || first === last) return first;
+  return `${first} – ${last}`;
+}
+
+const SAME_STAY_DISTANCE_METERS = 250;
+const SAME_PLACE_NAME_MAX_METERS = 1000;
+
+function isSameStay(prev: GroupedLocationVisit, entry: LocationHistoryEntry): boolean {
+  const dist = haversineMeters(prev.lat, prev.lng, entry.lat, entry.lng);
+  if (dist <= SAME_STAY_DISTANCE_METERS) return true;
+  const prevPlace = prev.placeName.trim();
+  const nextPlace = entry.placeName.trim();
+  if (prevPlace && nextPlace && prevPlace === nextPlace && dist <= SAME_PLACE_NAME_MAX_METERS) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Group raw visit history records by calendar day and merge consecutive visits
+ * by the same member at the same place into a single clean stay card.
+ */
+export function groupLocationHistory(
+  entries: LocationHistoryEntry[],
+  now: number = Date.now()
+): LocationHistoryDayGroup[] {
+  if (!Array.isArray(entries) || entries.length === 0) return [];
+
+  const sorted = [...entries].sort((a, b) => b.recordedAt - a.recordedAt);
+  const groups: LocationHistoryDayGroup[] = [];
+  const groupByDay = new Map<string, LocationHistoryDayGroup>();
+  const activeByDayAndProfile = new Map<string, Map<string, GroupedLocationVisit>>();
+
+  for (const entry of sorted) {
+    const date = new Date(entry.recordedAt);
+    const dayKey = getLocalDayKey(date);
+
+    let dayGroup = groupByDay.get(dayKey);
+    if (!dayGroup) {
+      dayGroup = {
+        dayKey,
+        dayLabel: formatDayLabelTh(date, now),
+        visits: []
+      };
+      groupByDay.set(dayKey, dayGroup);
+      groups.push(dayGroup);
+    }
+
+    let activeByProfile = activeByDayAndProfile.get(dayKey);
+    if (!activeByProfile) {
+      activeByProfile = new Map<string, GroupedLocationVisit>();
+      activeByDayAndProfile.set(dayKey, activeByProfile);
+    }
+
+    const prev = activeByProfile.get(entry.profileId);
+    if (prev && isSameStay(prev, entry)) {
+      prev.count += 1;
+      prev.firstAt = Math.min(prev.firstAt, entry.recordedAt);
+      prev.lastAt = Math.max(prev.lastAt, entry.recordedAt);
+      prev.entries.push(entry);
+      if (!prev.placeName && entry.placeName) {
+        prev.placeName = entry.placeName;
+      }
+      continue;
+    }
+
+    const visit: GroupedLocationVisit = {
+      id: entry.id,
+      profileId: entry.profileId,
+      name: entry.name,
+      lat: entry.lat,
+      lng: entry.lng,
+      placeName: entry.placeName,
+      firstAt: entry.recordedAt,
+      lastAt: entry.recordedAt,
+      count: 1,
+      entries: [entry]
+    };
+    activeByProfile.set(entry.profileId, visit);
+    dayGroup.visits.push(visit);
+  }
+
+  return groups;
+}
 
 export function haversineMeters(lat1: number, lng1: number, lat2: number, lng2: number): number {
   const R = 6_371_000;
