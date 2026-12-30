@@ -130,7 +130,6 @@ function buildHistoryPopupHtml(entry: LocationHistoryEntry, isSelf: boolean): st
 
 export function createRoomMapController(elements: RoomMapElements): RoomMapController {
   let map: L.Map | null = null;
-  let historyLineLayer: L.LayerGroup | null = null;
   let historyDotsLayer: L.LayerGroup | null = null;
   let memberMarkersLayer: L.LayerGroup | null = null;
   let hasAutoFitted = false;
@@ -186,7 +185,6 @@ export function createRoomMapController(elements: RoomMapElements): RoomMapContr
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>'
     }).addTo(map);
 
-    historyLineLayer = L.layerGroup().addTo(map);
     historyDotsLayer = L.layerGroup().addTo(map);
     memberMarkersLayer = L.layerGroup().addTo(map);
     return map;
@@ -460,51 +458,27 @@ export function createRoomMapController(elements: RoomMapElements): RoomMapContr
   }
 
   function renderMapLayers(state: RoomState, filteredHistory: LocationHistoryEntry[]): void {
-    if (!map || !historyLineLayer || !historyDotsLayer || !memberMarkersLayer) return;
+    if (!map || !historyDotsLayer || !memberMarkersLayer) return;
 
-    historyLineLayer.clearLayers();
     historyDotsLayer.clearLayers();
     memberMarkersLayer.clearLayers();
     memberMarkerMap.clear();
     historyMarkerMap.clear();
 
-    // Group filtered history by profile to draw movement trails
-    const trailByProfile = new Map<string, LocationHistoryEntry[]>();
     for (const entry of filteredHistory) {
-      const list = trailByProfile.get(entry.profileId) ?? [];
-      list.push(entry);
-      trailByProfile.set(entry.profileId, list);
+      const color = getProfileColor(entry.profileId, state.profileId, colorMap);
+      const isSelf = Boolean(state.profileId && entry.profileId === state.profileId);
+      const dot = L.circleMarker([entry.lat, entry.lng], {
+        radius: 4.5,
+        color: "#091322",
+        weight: 1.5,
+        fillColor: color,
+        fillOpacity: 0.78
+      });
+      dot.bindPopup(buildHistoryPopupHtml(entry, isSelf));
+      dot.addTo(historyDotsLayer!);
+      historyMarkerMap.set(entry.id, dot);
     }
-
-    trailByProfile.forEach((entries, profileId) => {
-      const color = getProfileColor(profileId, state.profileId, colorMap);
-      const sortedAsc = [...entries].sort((a, b) => a.recordedAt - b.recordedAt);
-      if (sortedAsc.length >= 2) {
-        L.polyline(
-          sortedAsc.map((e) => [e.lat, e.lng] as [number, number]),
-          {
-            color,
-            weight: 2.2,
-            opacity: 0.55,
-            dashArray: "5 6"
-          }
-        ).addTo(historyLineLayer!);
-      }
-
-      const isSelf = Boolean(state.profileId && profileId === state.profileId);
-      for (const entry of entries) {
-        const dot = L.circleMarker([entry.lat, entry.lng], {
-          radius: 4.5,
-          color: "#091322",
-          weight: 1.5,
-          fillColor: color,
-          fillOpacity: 0.78
-        });
-        dot.bindPopup(buildHistoryPopupHtml(entry, isSelf));
-        dot.addTo(historyDotsLayer!);
-        historyMarkerMap.set(entry.id, dot);
-      }
-    });
 
     const statusByProfile = new Map<string, MemberStatus>();
     for (const s of state.statuses) {
@@ -639,7 +613,6 @@ export function createRoomMapController(elements: RoomMapElements): RoomMapContr
       memberMarkerMap.clear();
       historyMarkerMap.clear();
       expandedGroupIds.clear();
-      historyLineLayer?.clearLayers();
       historyDotsLayer?.clearLayers();
       memberMarkersLayer?.clearLayers();
       elements.tabLive.classList.add("active");
@@ -661,7 +634,6 @@ export function createRoomMapController(elements: RoomMapElements): RoomMapContr
         map.remove();
         map = null;
       }
-      historyLineLayer = null;
       historyDotsLayer = null;
       memberMarkersLayer = null;
     }
