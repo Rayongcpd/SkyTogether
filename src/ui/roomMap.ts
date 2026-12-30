@@ -135,11 +135,19 @@ export function createRoomMapController(elements: RoomMapElements): RoomMapContr
   let hasAutoFitted = false;
   let selectedProfileId: string | null = null;
   let subView: "live" | "history" = "live";
+  let focusedHistoryEntry: LocationHistoryEntry | null = null;
   let latestState: RoomState | null = null;
   const colorMap = new Map<string, string>();
   const memberMarkerMap = new Map<string, L.Marker>();
   const historyMarkerMap = new Map<string, L.CircleMarker>();
   const expandedGroupIds = new Set<string>();
+
+  function clearFocusedHistory(): void {
+    focusedHistoryEntry = null;
+    historyDotsLayer?.clearLayers();
+    historyMarkerMap.clear();
+    map?.closePopup();
+  }
 
   function setSubView(view: "live" | "history", onLiveReady?: () => void): void {
     subView = view;
@@ -154,10 +162,7 @@ export function createRoomMapController(elements: RoomMapElements): RoomMapContr
     if (isLive) {
       ensureMap();
       if (latestState) {
-        const filtered = selectedProfileId
-          ? latestState.locationHistory.filter((item) => item.profileId === selectedProfileId)
-          : latestState.locationHistory;
-        renderMapLayers(latestState, filtered);
+        renderMapLayers(latestState);
       }
       window.requestAnimationFrame(() => {
         if (!map) return;
@@ -167,8 +172,16 @@ export function createRoomMapController(elements: RoomMapElements): RoomMapContr
     }
   }
 
-  elements.tabLive.addEventListener("click", () => setSubView("live"));
-  elements.tabHistory.addEventListener("click", () => setSubView("history"));
+  elements.tabLive.addEventListener("click", () => {
+    clearFocusedHistory();
+    setSubView("live", () => {
+      if (latestState) fitAllInternal(latestState);
+    });
+  });
+  elements.tabHistory.addEventListener("click", () => {
+    clearFocusedHistory();
+    setSubView("history");
+  });
 
   function ensureMap(): L.Map {
     if (map) return map;
@@ -239,6 +252,7 @@ export function createRoomMapController(elements: RoomMapElements): RoomMapContr
       card.appendChild(time);
 
       card.addEventListener("click", () => {
+        clearFocusedHistory();
         if (!map) return;
         const nextZoom = Math.max(map.getZoom(), 14);
         map.flyTo([loc.lat, loc.lng], nextZoom, { duration: 0.45 });
@@ -304,6 +318,7 @@ export function createRoomMapController(elements: RoomMapElements): RoomMapContr
   }
 
   function flyToHistoryEntry(entry: LocationHistoryEntry): void {
+    focusedHistoryEntry = entry;
     setSubView("live", () => {
       if (!map) return;
       const nextZoom = Math.max(map.getZoom(), 14);
@@ -457,7 +472,7 @@ export function createRoomMapController(elements: RoomMapElements): RoomMapContr
     });
   }
 
-  function renderMapLayers(state: RoomState, filteredHistory: LocationHistoryEntry[]): void {
+  function renderMapLayers(state: RoomState): void {
     if (!map || !historyDotsLayer || !memberMarkersLayer) return;
 
     historyDotsLayer.clearLayers();
@@ -465,17 +480,25 @@ export function createRoomMapController(elements: RoomMapElements): RoomMapContr
     memberMarkerMap.clear();
     historyMarkerMap.clear();
 
-    for (const entry of filteredHistory) {
+    if (focusedHistoryEntry) {
+      const entry = focusedHistoryEntry;
       const color = getProfileColor(entry.profileId, state.profileId, colorMap);
       const isSelf = Boolean(state.profileId && entry.profileId === state.profileId);
       const dot = L.circleMarker([entry.lat, entry.lng], {
-        radius: 4.5,
+        radius: 6,
         color: "#091322",
-        weight: 1.5,
+        weight: 2,
         fillColor: color,
-        fillOpacity: 0.78
+        fillOpacity: 0.92
       });
       dot.bindPopup(buildHistoryPopupHtml(entry, isSelf));
+      dot.on("popupclose", () => {
+        if (focusedHistoryEntry?.id === entry.id) {
+          focusedHistoryEntry = null;
+          historyDotsLayer?.clearLayers();
+          historyMarkerMap.clear();
+        }
+      });
       dot.addTo(historyDotsLayer!);
       historyMarkerMap.set(entry.id, dot);
     }
@@ -510,18 +533,15 @@ export function createRoomMapController(elements: RoomMapElements): RoomMapContr
       memberMarkerMap.set(loc.profileId, marker);
     }
 
-    if (!hasAutoFitted && (state.locations.length > 0 || filteredHistory.length > 0)) {
-      fitAllInternal(state, filteredHistory);
+    if (!hasAutoFitted && state.locations.length > 0) {
+      fitAllInternal(state);
       hasAutoFitted = true;
     }
   }
 
-  function fitAllInternal(state: RoomState, filteredHistory: LocationHistoryEntry[]): void {
+  function fitAllInternal(state: RoomState): void {
     if (!map) return;
-    const coords: [number, number][] =
-      state.locations.length > 0
-        ? state.locations.map((loc) => [loc.lat, loc.lng])
-        : filteredHistory.map((entry) => [entry.lat, entry.lng]);
+    const coords: [number, number][] = state.locations.map((loc) => [loc.lat, loc.lng]);
 
     if (coords.length === 0) {
       map.setView(DEFAULT_CENTER, DEFAULT_ZOOM);
@@ -550,7 +570,7 @@ export function createRoomMapController(elements: RoomMapElements): RoomMapContr
     renderHistoryFilters(state);
     renderHistoryList(state, filteredDayGroups);
     if (map) {
-      renderMapLayers(state, filteredHistory);
+      renderMapLayers(state);
     }
   }
 
@@ -562,14 +582,9 @@ export function createRoomMapController(elements: RoomMapElements): RoomMapContr
         window.requestAnimationFrame(() => {
           if (!map) return;
           map.invalidateSize();
-          if (!hasAutoFitted && latestState) {
-            const filtered = selectedProfileId
-              ? latestState.locationHistory.filter((item) => item.profileId === selectedProfileId)
-              : latestState.locationHistory;
-            if (latestState.locations.length > 0 || filtered.length > 0) {
-              fitAllInternal(latestState, filtered);
-              hasAutoFitted = true;
-            }
+          if (!hasAutoFitted && latestState && latestState.locations.length > 0) {
+            fitAllInternal(latestState);
+            hasAutoFitted = true;
           }
         });
       } else {
@@ -581,12 +596,10 @@ export function createRoomMapController(elements: RoomMapElements): RoomMapContr
     },
     fitAll() {
       if (!latestState) return;
+      clearFocusedHistory();
       const runFit = () => {
         if (!latestState) return;
-        const filtered = selectedProfileId
-          ? latestState.locationHistory.filter((item) => item.profileId === selectedProfileId)
-          : latestState.locationHistory;
-        fitAllInternal(latestState, filtered);
+        fitAllInternal(latestState);
         hasAutoFitted = true;
       };
       if (subView !== "live") {
@@ -608,6 +621,7 @@ export function createRoomMapController(elements: RoomMapElements): RoomMapContr
       hasAutoFitted = false;
       selectedProfileId = null;
       subView = "live";
+      focusedHistoryEntry = null;
       latestState = null;
       colorMap.clear();
       memberMarkerMap.clear();
