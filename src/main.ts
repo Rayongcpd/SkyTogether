@@ -536,27 +536,44 @@ async function captureAndSendLocation(manual = false): Promise<void> {
   const state = roomClient.getState();
   if (!state.code || isCapturingLocation) return;
 
+  const isConnected = state.transport === "online" || state.transport === "local-tabs";
+  if (!manual && !isConnected) {
+    return;
+  }
+
+  const key = `${state.code}:${state.profileId ?? ""}`;
   if (!manual) {
-    const key = `${state.code}:${state.profileId ?? ""}`;
     if (lastAutoGeoKey === key && Date.now() - lastAutoGeoAt < AUTO_GEO_COOLDOWN_MS) {
       return;
     }
-    lastAutoGeoKey = key;
-    lastAutoGeoAt = Date.now();
   }
 
   isCapturingLocation = true;
   roomMap.setGpsStatus("loading", "กำลังจับพิกัด GPS...");
   try {
     const res = await requestBrowserLocation();
-    if (!roomClient.getState().code) return;
+    const latestState = roomClient.getState();
+    if (!latestState.code) return;
+    const latestConnected =
+      latestState.transport === "online" || latestState.transport === "local-tabs";
     if (res.ok) {
+      if (!latestConnected) {
+        roomMap.setGpsStatus("error", "กำลังเชื่อมต่อห้องใหม่ กรุณารอสักครู่...");
+        if (manual) {
+          showToast(el, "กำลังเชื่อมต่อห้องใหม่ กรุณารอสักครู่...");
+        }
+        return;
+      }
+      lastAutoGeoKey = `${latestState.code}:${latestState.profileId ?? ""}`;
+      lastAutoGeoAt = Date.now();
       roomClient.updateLocation(res.lat, res.lng, res.accuracy);
       roomMap.setGpsStatus("ok", "📍 อัปเดตตำแหน่งแล้ว");
       if (manual) {
         showToast(el, "อัปเดตตำแหน่งบนแผนที่แล้ว 📍");
       }
     } else {
+      lastAutoGeoKey = `${latestState.code}:${latestState.profileId ?? ""}`;
+      lastAutoGeoAt = Date.now();
       roomMap.setGpsStatus("error", res.message);
       if (manual) {
         showToast(el, res.message);
@@ -588,6 +605,9 @@ const roomClient = new RoomClient(
     onStateChange: (state) => {
       syncRoomUI(el, state);
       roomMap.update(state);
+      if (state.transport === "reconnecting" || state.transport === "none") {
+        lastAutoGeoAt = 0;
+      }
       const prevCode = prevRoomCode;
       if (state.code && state.code === prevCode) {
         if (state.members.length > prevMemberCount) {
@@ -1629,6 +1649,10 @@ document.addEventListener("visibilitychange", () => {
     fireworks.clearPending();
   } else {
     lastFrameMs = performance.now();
+    const room = roomClient.getState();
+    if (room.code && (room.transport === "online" || room.transport === "local-tabs")) {
+      void captureAndSendLocation(false);
+    }
   }
 });
 
