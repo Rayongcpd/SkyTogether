@@ -151,6 +151,7 @@ export function createRoomMapController(elements: RoomMapElements): RoomMapContr
   let hasAutoFitted = false;
   let selectedProfileId: string | null = null;
   let subView: "live" | "history" = "live";
+  let arcVisible = false;
   let focusedHistoryEntry: LocationHistoryEntry | null = null;
   let latestState: RoomState | null = null;
   const colorMap = new Map<string, string>();
@@ -239,10 +240,18 @@ export function createRoomMapController(elements: RoomMapElements): RoomMapContr
     }
     const [a, b] = pair;
     const distMeters = haversineMeters(a.lat, a.lng, b.lat, b.lng);
-    elements.distancePill.textContent = `✨ ห่างกัน ${formatDistanceTh(distMeters)}`;
+    const distText = formatDistanceTh(distMeters);
+    elements.distancePill.textContent = arcVisible
+      ? `✨ ห่างกัน ${distText}`
+      : `ห่างกัน ${distText}`;
+    elements.distancePill.classList.toggle("active", arcVisible);
+    elements.distancePill.setAttribute("aria-pressed", String(arcVisible));
+    elements.distancePill.title = arcVisible
+      ? "แตะเพื่อซ่อนเส้นเชื่อมสีทอง"
+      : "แตะเพื่อแสดงเส้นเชื่อมสีทอง";
     elements.distancePill.style.display = "inline-flex";
 
-    if (map && arcLayer && distMeters >= 200) {
+    if (arcVisible && map && arcLayer && distMeters >= 200) {
       const points = buildCurvedArcPoints(a.lat, a.lng, b.lat, b.lng);
       L.polyline(points, {
         color: "#ffc864",
@@ -680,7 +689,12 @@ export function createRoomMapController(elements: RoomMapElements): RoomMapContr
     runFit();
   };
 
-  elements.distancePill.addEventListener("click", fitAllAction);
+  elements.distancePill.addEventListener("click", () => {
+    arcVisible = !arcVisible;
+    if (latestState) {
+      renderDistanceAndArc(latestState);
+    }
+  });
 
   return {
     show(state) {
@@ -715,6 +729,7 @@ export function createRoomMapController(elements: RoomMapElements): RoomMapContr
       hasAutoFitted = false;
       selectedProfileId = null;
       subView = "live";
+      arcVisible = false;
       focusedHistoryEntry = null;
       latestState = null;
       colorMap.clear();
@@ -725,6 +740,8 @@ export function createRoomMapController(elements: RoomMapElements): RoomMapContr
       historyDotsLayer?.clearLayers();
       memberMarkersLayer?.clearLayers();
       elements.distancePill.style.display = "none";
+      elements.distancePill.classList.remove("active");
+      elements.distancePill.setAttribute("aria-pressed", "false");
       elements.tabLive.classList.add("active");
       elements.tabLive.setAttribute("aria-selected", "true");
       elements.tabHistory.classList.remove("active");
