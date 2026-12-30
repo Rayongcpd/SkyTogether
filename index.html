@@ -452,8 +452,9 @@
         <div id="roomActiveView" style="display:none;flex-direction:column;gap:12px;">
           <span class="transport-badge room-reconnect-notice" id="roomReconnectNotice" style="display:none;">● กำลังเชื่อมต่อห้องใหม่...</span>
 
-          <div class="modal-tabs" role="tablist" aria-label="มุมมองห้อง">
+          <div class="modal-tabs modal-tabs-3" role="tablist" aria-label="มุมมองห้อง">
             <button type="button" class="tab-btn active" id="tabRoomStatus" role="tab" aria-selected="true" aria-controls="panelRoomStatus">สถานะ &amp; เพื่อน</button>
+            <button type="button" class="tab-btn" id="tabRoomMap" role="tab" aria-selected="false" aria-controls="panelRoomMap">แผนที่</button>
             <button type="button" class="tab-btn" id="tabRoomManage" role="tab" aria-selected="false" aria-controls="panelRoomManage">จัดการห้อง</button>
           </div>
 
@@ -473,6 +474,28 @@
                 <input type="text" id="statusCustomInput" class="glass-input" maxlength="40" placeholder="หรือพิมพ์สถานะเอง..." />
                 <button type="button" class="btn-gold status-save-btn" id="saveStatusBtn">ตั้ง</button>
               </div>
+            </div>
+          </div>
+
+          <div id="panelRoomMap" class="room-tab-panel" role="tabpanel" aria-labelledby="tabRoomMap" style="display:none;">
+            <div class="map-toolbar">
+              <span class="map-gps-status" id="mapGpsStatus">รอรับพิกัด GPS...</span>
+              <div class="map-toolbar-actions">
+                <button type="button" class="btn-ghost map-action-btn" id="fitMapBoundsBtn">ดูทั้งหมด</button>
+                <button type="button" class="btn-gold map-action-btn" id="refreshLocationBtn">📍 อัปเดตพิกัด</button>
+              </div>
+            </div>
+
+            <div class="room-map-viewport" id="roomMapCanvas" aria-label="แผนที่ตำแหน่งสมาชิกในห้อง"></div>
+
+            <div class="map-member-cards" id="mapMemberCards"></div>
+
+            <div class="field-group map-history-section" id="mapHistorySection">
+              <div class="map-history-header">
+                <span class="field-label">ประวัติการเข้าเว็บ</span>
+              </div>
+              <div class="map-history-filters" id="mapHistoryFilters"></div>
+              <div class="map-history-list" id="mapHistoryList"></div>
             </div>
           </div>
 

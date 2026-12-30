@@ -1,0 +1,503 @@
+import L from "leaflet";
+import "leaflet/dist/leaflet.css";
+import { formatStatusTimestampTh } from "../config/statuses";
+import type { LocationHistoryEntry, MemberLocation, MemberStatus, RoomState } from "../types";
+
+export type GpsStatusKind = "idle" | "loading" | "ok" | "error";
+
+export interface RoomMapElements {
+  canvas: HTMLElement;
+  gpsStatus: HTMLElement;
+  refreshBtn: HTMLButtonElement;
+  fitBtn: HTMLButtonElement;
+  memberCards: HTMLElement;
+  historyFilters: HTMLElement;
+  historyList: HTMLElement;
+}
+
+export interface RoomMapController {
+  show(state: RoomState): void;
+  update(state: RoomState): void;
+  fitAll(): void;
+  setGpsStatus(kind: GpsStatusKind, text: string): void;
+  reset(): void;
+  dispose(): void;
+}
+
+const DEFAULT_CENTER: [number, number] = [13.7563, 100.5018];
+const DEFAULT_ZOOM = 6;
+const MEMBER_COLORS = [
+  "#ffc864", // gold (self preferred)
+  "#48f5b5", // mint
+  "#7eb6ff", // sky blue
+  "#ff8fb1", // rose
+  "#c69cff", // amethyst
+  "#ffd199", // peach
+  "#73e6ff"  // cyan
+];
+
+function escapeHtml(raw: string): string {
+  return raw
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function formatCoords(lat: number, lng: number): string {
+  return `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
+}
+
+function formatShortTime(ts: number): string {
+  const formatted = formatStatusTimestampTh(ts);
+  if (formatted.relative) return `${formatted.relative} · ${formatted.primary}`;
+  return formatted.primary || "";
+}
+
+function getProfileColor(
+  profileId: string,
+  selfProfileId: string | null,
+  colorMap: Map<string, string>
+): string {
+  if (selfProfileId && profileId === selfProfileId) {
+    return MEMBER_COLORS[0];
+  }
+  const existing = colorMap.get(profileId);
+  if (existing) return existing;
+  const idx = 1 + (colorMap.size % (MEMBER_COLORS.length - 1));
+  const color = MEMBER_COLORS[idx];
+  colorMap.set(profileId, color);
+  return color;
+}
+
+function buildMemberPopupHtml(
+  loc: MemberLocation,
+  status: MemberStatus | undefined,
+  isSelf: boolean
+): string {
+  const name = escapeHtml(loc.name + (isSelf ? " (ฉัน)" : ""));
+  const presenceLabel = loc.online ? "ออนไลน์" : "ออฟไลน์";
+  const place = escapeHtml(loc.placeName || formatCoords(loc.lat, loc.lng));
+  const timeText = escapeHtml(formatShortTime(loc.updatedAt));
+  const statusLine = status?.text
+    ? `<div class="sky-popup-status">${escapeHtml(`${status.emoji} ${status.text}`)}</div>`
+    : "";
+  const accuracyLine =
+    typeof loc.accuracy === "number" && loc.accuracy > 0
+      ? `<span class="sky-popup-acc">±${Math.round(loc.accuracy)} ม.</span>`
+      : "";
+  return `
+    <div class="sky-popup">
+      <div class="sky-popup-head">
+        <span class="sky-popup-name">${name}</span>
+        <span class="sky-popup-pill ${loc.online ? "online" : "offline"}">${presenceLabel}</span>
+      </div>
+      ${statusLine}
+      <div class="sky-popup-place">📍 ${place}</div>
+      <div class="sky-popup-meta">${timeText}${accuracyLine}</div>
+    </div>
+  `;
+}
+
+function buildHistoryPopupHtml(entry: LocationHistoryEntry, isSelf: boolean): string {
+  const name = escapeHtml(entry.name + (isSelf ? " (ฉัน)" : ""));
+  const place = escapeHtml(entry.placeName || formatCoords(entry.lat, entry.lng));
+  const formatted = formatStatusTimestampTh(entry.recordedAt);
+  const fullTime = escapeHtml(formatted.full || formatted.primary);
+  return `
+    <div class="sky-popup">
+      <div class="sky-popup-head">
+        <span class="sky-popup-name">${name}</span>
+        <span class="sky-popup-pill history">ประวัติ</span>
+      </div>
+      <div class="sky-popup-place">📍 ${place}</div>
+      <div class="sky-popup-meta">${fullTime}</div>
+    </div>
+  `;
+}
+
+export function createRoomMapController(elements: RoomMapElements): RoomMapController {
+  let map: L.Map | null = null;
+  let historyLineLayer: L.LayerGroup | null = null;
+  let historyDotsLayer: L.LayerGroup | null = null;
+  let memberMarkersLayer: L.LayerGroup | null = null;
+  let hasAutoFitted = false;
+  let selectedProfileId: string | null = null;
+  let latestState: RoomState | null = null;
+  const colorMap = new Map<string, string>();
+  const memberMarkerMap = new Map<string, L.Marker>();
+  const historyMarkerMap = new Map<string, L.CircleMarker>();
+
+  function ensureMap(): L.Map {
+    if (map) return map;
+    map = L.map(elements.canvas, {
+      center: DEFAULT_CENTER,
+      zoom: DEFAULT_ZOOM,
+      zoomControl: true,
+      attributionControl: true
+    });
+
+    L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", {
+      subdomains: "abcd",
+      maxZoom: 19,
+      attribution: "&copy; OpenStreetMap &copy; CARTO"
+    }).addTo(map);
+
+    historyLineLayer = L.layerGroup().addTo(map);
+    historyDotsLayer = L.layerGroup().addTo(map);
+    memberMarkersLayer = L.layerGroup().addTo(map);
+    return map;
+  }
+
+  function renderMemberCards(state: RoomState): void {
+    elements.memberCards.innerHTML = "";
+    if (!state.locations.length) {
+      const empty = document.createElement("div");
+      empty.className = "map-empty-note";
+      empty.textContent = "ยังไม่มีพิกัดสมาชิกในห้อง กดอนุญาต GPS หรือกด \"อัปเดตพิกัด\" เพื่อปักหมุด";
+      elements.memberCards.appendChild(empty);
+      return;
+    }
+
+    state.locations.forEach((loc) => {
+      const isSelf = Boolean(state.profileId && loc.profileId === state.profileId);
+      const color = getProfileColor(loc.profileId, state.profileId, colorMap);
+
+      const card = document.createElement("button");
+      card.type = "button";
+      card.className = `map-member-card${isSelf ? " is-self" : ""}${loc.online ? " is-online" : ""}`;
+
+      const top = document.createElement("div");
+      top.className = "map-member-card-top";
+
+      const dot = document.createElement("span");
+      dot.className = "map-member-dot";
+      dot.style.background = color;
+      top.appendChild(dot);
+
+      const name = document.createElement("span");
+      name.className = "map-member-name";
+      name.textContent = loc.name + (isSelf ? " (ฉัน)" : "");
+      top.appendChild(name);
+
+      const stateTag = document.createElement("span");
+      stateTag.className = `map-member-state ${loc.online ? "online" : "offline"}`;
+      stateTag.textContent = loc.online ? "ออนไลน์" : "ออฟไลน์";
+      top.appendChild(stateTag);
+
+      const place = document.createElement("div");
+      place.className = "map-member-place";
+      place.textContent = loc.placeName || formatCoords(loc.lat, loc.lng);
+
+      const time = document.createElement("div");
+      time.className = "map-member-time";
+      time.textContent = formatShortTime(loc.updatedAt);
+
+      card.appendChild(top);
+      card.appendChild(place);
+      card.appendChild(time);
+
+      card.addEventListener("click", () => {
+        if (!map) return;
+        const nextZoom = Math.max(map.getZoom(), 14);
+        map.flyTo([loc.lat, loc.lng], nextZoom, { duration: 0.45 });
+        const marker = memberMarkerMap.get(loc.profileId);
+        if (marker) {
+          window.setTimeout(() => marker.openPopup(), 260);
+        }
+      });
+
+      elements.memberCards.appendChild(card);
+    });
+  }
+
+  function renderHistoryFilters(state: RoomState): void {
+    elements.historyFilters.innerHTML = "";
+    const people = new Map<string, string>();
+    for (const loc of state.locations) {
+      people.set(loc.profileId, loc.name);
+    }
+    for (const entry of state.locationHistory) {
+      if (!people.has(entry.profileId)) {
+        people.set(entry.profileId, entry.name);
+      }
+    }
+
+    if (selectedProfileId && !people.has(selectedProfileId)) {
+      selectedProfileId = null;
+    }
+
+    if (people.size <= 1) {
+      return;
+    }
+
+    const allBtn = document.createElement("button");
+    allBtn.type = "button";
+    allBtn.className = `map-filter-chip${selectedProfileId === null ? " active" : ""}`;
+    allBtn.textContent = "ทั้งหมด";
+    allBtn.addEventListener("click", () => {
+      selectedProfileId = null;
+      if (latestState) renderAll(latestState);
+    });
+    elements.historyFilters.appendChild(allBtn);
+
+    people.forEach((name, profileId) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `map-filter-chip${selectedProfileId === profileId ? " active" : ""}`;
+      const isSelf = Boolean(state.profileId && profileId === state.profileId);
+      btn.textContent = name + (isSelf ? " (ฉัน)" : "");
+      btn.addEventListener("click", () => {
+        selectedProfileId = profileId;
+        if (latestState) renderAll(latestState);
+      });
+      elements.historyFilters.appendChild(btn);
+    });
+  }
+
+  function renderHistoryList(state: RoomState, filtered: LocationHistoryEntry[]): void {
+    elements.historyList.innerHTML = "";
+    if (!filtered.length) {
+      const empty = document.createElement("div");
+      empty.className = "map-empty-note";
+      empty.textContent = "ยังไม่มีประวัติการเข้าเว็บที่บันทึกไว้";
+      elements.historyList.appendChild(empty);
+      return;
+    }
+
+    filtered.forEach((entry) => {
+      const isSelf = Boolean(state.profileId && entry.profileId === state.profileId);
+      const color = getProfileColor(entry.profileId, state.profileId, colorMap);
+      const formatted = formatStatusTimestampTh(entry.recordedAt);
+
+      const row = document.createElement("button");
+      row.type = "button";
+      row.className = "map-history-item";
+
+      const dot = document.createElement("span");
+      dot.className = "map-history-dot";
+      dot.style.background = color;
+      row.appendChild(dot);
+
+      const body = document.createElement("div");
+      body.className = "map-history-body";
+
+      const top = document.createElement("div");
+      top.className = "map-history-top";
+
+      const name = document.createElement("span");
+      name.className = "map-history-name";
+      name.textContent = entry.name + (isSelf ? " (ฉัน)" : "");
+      top.appendChild(name);
+
+      const time = document.createElement("time");
+      time.className = "map-history-time";
+      time.dateTime = new Date(entry.recordedAt).toISOString();
+      time.title = formatted.full;
+      time.textContent = formatted.relative ? `${formatted.relative} · ${formatted.primary}` : formatted.primary;
+      top.appendChild(time);
+
+      const place = document.createElement("div");
+      place.className = "map-history-place";
+      place.textContent = entry.placeName || formatCoords(entry.lat, entry.lng);
+
+      body.appendChild(top);
+      body.appendChild(place);
+      row.appendChild(body);
+
+      row.addEventListener("click", () => {
+        if (!map) return;
+        const nextZoom = Math.max(map.getZoom(), 14);
+        map.flyTo([entry.lat, entry.lng], nextZoom, { duration: 0.45 });
+        const marker = historyMarkerMap.get(entry.id);
+        if (marker) {
+          window.setTimeout(() => marker.openPopup(), 260);
+        }
+      });
+
+      elements.historyList.appendChild(row);
+    });
+  }
+
+  function renderMapLayers(state: RoomState, filteredHistory: LocationHistoryEntry[]): void {
+    if (!map || !historyLineLayer || !historyDotsLayer || !memberMarkersLayer) return;
+
+    historyLineLayer.clearLayers();
+    historyDotsLayer.clearLayers();
+    memberMarkersLayer.clearLayers();
+    memberMarkerMap.clear();
+    historyMarkerMap.clear();
+
+    // Group filtered history by profile to draw movement trails
+    const trailByProfile = new Map<string, LocationHistoryEntry[]>();
+    for (const entry of filteredHistory) {
+      const list = trailByProfile.get(entry.profileId) ?? [];
+      list.push(entry);
+      trailByProfile.set(entry.profileId, list);
+    }
+
+    trailByProfile.forEach((entries, profileId) => {
+      const color = getProfileColor(profileId, state.profileId, colorMap);
+      const sortedAsc = [...entries].sort((a, b) => a.recordedAt - b.recordedAt);
+      if (sortedAsc.length >= 2) {
+        L.polyline(
+          sortedAsc.map((e) => [e.lat, e.lng] as [number, number]),
+          {
+            color,
+            weight: 2.2,
+            opacity: 0.55,
+            dashArray: "5 6"
+          }
+        ).addTo(historyLineLayer!);
+      }
+
+      const isSelf = Boolean(state.profileId && profileId === state.profileId);
+      for (const entry of entries) {
+        const dot = L.circleMarker([entry.lat, entry.lng], {
+          radius: 4.5,
+          color: "#091322",
+          weight: 1.5,
+          fillColor: color,
+          fillOpacity: 0.78
+        });
+        dot.bindPopup(buildHistoryPopupHtml(entry, isSelf));
+        dot.addTo(historyDotsLayer!);
+        historyMarkerMap.set(entry.id, dot);
+      }
+    });
+
+    const statusByProfile = new Map<string, MemberStatus>();
+    for (const s of state.statuses) {
+      statusByProfile.set(s.profileId, s);
+    }
+
+    for (const loc of state.locations) {
+      const isSelf = Boolean(state.profileId && loc.profileId === state.profileId);
+      const color = getProfileColor(loc.profileId, state.profileId, colorMap);
+      const statusClass = isSelf ? "is-self" : loc.online ? "is-online" : "is-offline";
+      const icon = L.divIcon({
+        className: "sky-map-pin-wrap",
+        html: `
+          <div class="sky-map-pin ${statusClass}">
+            <span class="sky-map-pin-label">${escapeHtml(loc.name)}</span>
+            <span class="sky-map-pin-dot" style="background:${color};"></span>
+          </div>
+        `,
+        iconSize: [0, 0],
+        iconAnchor: [0, 0]
+      });
+
+      const marker = L.marker([loc.lat, loc.lng], {
+        icon,
+        zIndexOffset: isSelf ? 300 : loc.online ? 200 : 100
+      });
+      marker.bindPopup(buildMemberPopupHtml(loc, statusByProfile.get(loc.profileId), isSelf));
+      marker.addTo(memberMarkersLayer!);
+      memberMarkerMap.set(loc.profileId, marker);
+    }
+
+    if (!hasAutoFitted && (state.locations.length > 0 || filteredHistory.length > 0)) {
+      fitAllInternal(state, filteredHistory);
+      hasAutoFitted = true;
+    }
+  }
+
+  function fitAllInternal(state: RoomState, filteredHistory: LocationHistoryEntry[]): void {
+    if (!map) return;
+    const coords: [number, number][] =
+      state.locations.length > 0
+        ? state.locations.map((loc) => [loc.lat, loc.lng])
+        : filteredHistory.map((entry) => [entry.lat, entry.lng]);
+
+    if (coords.length === 0) {
+      map.setView(DEFAULT_CENTER, DEFAULT_ZOOM);
+      return;
+    }
+    if (coords.length === 1) {
+      map.setView(coords[0], 14, { animate: true });
+      return;
+    }
+    const bounds = L.latLngBounds(coords);
+    map.fitBounds(bounds, { padding: [36, 36], maxZoom: 15, animate: true });
+  }
+
+  function renderAll(state: RoomState): void {
+    latestState = state;
+    const filteredHistory = selectedProfileId
+      ? state.locationHistory.filter((item) => item.profileId === selectedProfileId)
+      : state.locationHistory;
+    renderMemberCards(state);
+    renderHistoryFilters(state);
+    renderHistoryList(state, filteredHistory);
+    if (map) {
+      renderMapLayers(state, filteredHistory);
+    }
+  }
+
+  return {
+    show(state) {
+      ensureMap();
+      renderAll(state);
+      window.requestAnimationFrame(() => {
+        if (!map) return;
+        map.invalidateSize();
+        if (!hasAutoFitted && latestState) {
+          const filtered = selectedProfileId
+            ? latestState.locationHistory.filter((item) => item.profileId === selectedProfileId)
+            : latestState.locationHistory;
+          if (latestState.locations.length > 0 || filtered.length > 0) {
+            fitAllInternal(latestState, filtered);
+            hasAutoFitted = true;
+          }
+        }
+      });
+    },
+    update(state) {
+      renderAll(state);
+    },
+    fitAll() {
+      if (!latestState) return;
+      ensureMap();
+      const filtered = selectedProfileId
+        ? latestState.locationHistory.filter((item) => item.profileId === selectedProfileId)
+        : latestState.locationHistory;
+      fitAllInternal(latestState, filtered);
+      hasAutoFitted = true;
+    },
+    setGpsStatus(kind, text) {
+      elements.gpsStatus.textContent = text;
+      elements.gpsStatus.classList.remove("loading", "ok", "error");
+      if (kind !== "idle") {
+        elements.gpsStatus.classList.add(kind);
+      }
+      elements.refreshBtn.disabled = kind === "loading";
+    },
+    reset() {
+      hasAutoFitted = false;
+      selectedProfileId = null;
+      latestState = null;
+      colorMap.clear();
+      memberMarkerMap.clear();
+      historyMarkerMap.clear();
+      historyLineLayer?.clearLayers();
+      historyDotsLayer?.clearLayers();
+      memberMarkersLayer?.clearLayers();
+      elements.memberCards.innerHTML = "";
+      elements.historyFilters.innerHTML = "";
+      elements.historyList.innerHTML = "";
+      elements.gpsStatus.textContent = "รอรับพิกัด GPS...";
+      elements.gpsStatus.classList.remove("loading", "ok", "error");
+      elements.refreshBtn.disabled = false;
+    },
+    dispose() {
+      if (map) {
+        map.remove();
+        map = null;
+      }
+      historyLineLayer = null;
+      historyDotsLayer = null;
+      memberMarkersLayer = null;
+    }
+  };
+}

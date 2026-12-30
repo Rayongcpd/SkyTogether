@@ -298,4 +298,169 @@ describe("Supabase persistence store", () => {
     expect(fallbackLoaded.destinationId).toBe("paris");
     expect(fallbackLoaded.presence).toEqual([]);
   });
+
+  it("loads sky_locations and sky_location_history cleanly, ignores invalid/missing rows, and supports CRUD", async () => {
+    const calls: Array<{ url: string; init: RequestInit }> = [];
+    const fetchMock = vi.fn(async (url: string, init: RequestInit = {}) => {
+      calls.push({ url, init });
+      if (url.includes("/sky_rooms?")) {
+        return new Response(JSON.stringify([{ destination_id: "bangkok" }]), { status: 200 });
+      }
+      if (url.includes("/sky_lanterns?")) {
+        return new Response(JSON.stringify([]), { status: 200 });
+      }
+      if (url.includes("/sky_statuses?")) {
+        return new Response(JSON.stringify([]), { status: 200 });
+      }
+      if (url.includes("/sky_presence?")) {
+        return new Response(JSON.stringify([]), { status: 200 });
+      }
+      if (url.includes("/sky_locations?")) {
+        return new Response(
+          JSON.stringify([
+            {
+              profile_id: "pid-a",
+              display_name: "ฟ้า",
+              lat: 13.7563,
+              lng: 100.5018,
+              accuracy: 25,
+              place_name: "พระนคร, กรุงเทพมหานคร",
+              updated_at: "2026-12-30T14:00:00.000Z"
+            },
+            {
+              profile_id: "pid-null-coords",
+              display_name: "ไม่มีพิกัด",
+              lat: null,
+              lng: null
+            }
+          ]),
+          { status: 200 }
+        );
+      }
+      if (url.includes("/sky_location_history?")) {
+        return new Response(
+          JSON.stringify([
+            {
+              id: "11111111-2222-3333-4444-555555555555",
+              profile_id: "pid-a",
+              display_name: "ฟ้า",
+              lat: 13.7563,
+              lng: 100.5018,
+              accuracy: 18,
+              place_name: "พระนคร, กรุงเทพมหานคร",
+              recorded_at: "2026-12-30T14:00:00.000Z"
+            }
+          ]),
+          { status: 200 }
+        );
+      }
+      return new Response(null, { status: 204 });
+    });
+
+    const store = createSupabaseStore({
+      url: "https://demo.supabase.co",
+      key: "sb_secret_demo",
+      fetchImpl: fetchMock
+    });
+
+    const loaded = await store.loadRoom("VIP999", 30);
+    expect(loaded.locations).toEqual([
+      {
+        profileId: "pid-a",
+        name: "ฟ้า",
+        lat: 13.7563,
+        lng: 100.5018,
+        accuracy: 25,
+        placeName: "พระนคร, กรุงเทพมหานคร",
+        updatedAt: Date.parse("2026-12-30T14:00:00.000Z")
+      }
+    ]);
+    expect(loaded.locationHistory).toEqual([
+      {
+        id: "11111111-2222-3333-4444-555555555555",
+        profileId: "pid-a",
+        name: "ฟ้า",
+        lat: 13.7563,
+        lng: 100.5018,
+        accuracy: 18,
+        placeName: "พระนคร, กรุงเทพมหานคร",
+        recordedAt: Date.parse("2026-12-30T14:00:00.000Z")
+      }
+    ]);
+
+    await store.upsertLocation("VIP999", {
+      profileId: "pid-a",
+      name: "ฟ้า",
+      lat: 13.7563,
+      lng: 100.5018,
+      accuracy: 25,
+      placeName: "พระนคร, กรุงเทพมหานคร",
+      updatedAt: Date.parse("2026-12-30T14:05:00.000Z")
+    });
+    const upsertLocCall = calls.find(
+      (c) => c.init.method === "POST" && c.url.includes("/sky_locations")
+    );
+    expect(upsertLocCall?.url).toBe(
+      "https://demo.supabase.co/rest/v1/sky_locations?on_conflict=room_code,profile_id"
+    );
+
+    await store.insertLocationHistory("VIP999", {
+      id: "11111111-2222-3333-4444-555555555555",
+      profileId: "pid-a",
+      name: "ฟ้า",
+      lat: 13.7563,
+      lng: 100.5018,
+      accuracy: 18,
+      placeName: "",
+      recordedAt: Date.parse("2026-12-30T14:05:00.000Z")
+    });
+    const insertHistCall = calls.find(
+      (c) => c.init.method === "POST" && c.url.includes("/sky_location_history")
+    );
+    expect(insertHistCall?.url).toBe("https://demo.supabase.co/rest/v1/sky_location_history");
+
+    await store.updateLocationHistoryPlaceName(
+      "VIP999",
+      "11111111-2222-3333-4444-555555555555",
+      "สยาม, กรุงเทพมหานคร"
+    );
+    const patchHistCall = calls.find(
+      (c) => c.init.method === "PATCH" && c.url.includes("/sky_location_history")
+    );
+    expect(patchHistCall?.url).toBe(
+      "https://demo.supabase.co/rest/v1/sky_location_history?room_code=eq.VIP999&id=eq.11111111-2222-3333-4444-555555555555"
+    );
+    expect(JSON.parse(String(patchHistCall?.init.body))).toEqual({
+      place_name: "สยาม, กรุงเทพมหานคร"
+    });
+
+    await store.deleteLocation("VIP999", "pid-a");
+    await store.deleteLocationHistory("VIP999", "pid-a");
+    const deleteLocCalls = calls.filter(
+      (c) =>
+        c.init.method === "DELETE" &&
+        (c.url.includes("/sky_locations") || c.url.includes("/sky_location_history"))
+    );
+    expect(deleteLocCalls).toHaveLength(2);
+
+    // Missing tables (404) must not break loadRoom
+    const missingFetch = vi.fn(async (url: string) => {
+      if (url.includes("/sky_rooms?")) {
+        return new Response(JSON.stringify([{ destination_id: "fuji" }]), { status: 200 });
+      }
+      if (url.includes("/sky_lanterns?") || url.includes("/sky_statuses?") || url.includes("/sky_presence?")) {
+        return new Response(JSON.stringify([]), { status: 200 });
+      }
+      return new Response("Not found", { status: 404 });
+    });
+    const fallbackStore = createSupabaseStore({
+      url: "https://demo.supabase.co",
+      key: "sb_secret_demo",
+      fetchImpl: missingFetch
+    });
+    const fallback = await fallbackStore.loadRoom("VIP999", 30);
+    expect(fallback.destinationId).toBe("fuji");
+    expect(fallback.locations).toEqual([]);
+    expect(fallback.locationHistory).toEqual([]);
+  });
 });

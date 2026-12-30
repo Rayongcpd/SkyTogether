@@ -2,6 +2,8 @@ import type {
   ChoreographyPreset,
   DestinationId,
   LanternTint,
+  LocationHistoryEntry,
+  MemberLocation,
   MemberPresence,
   MemberStatus,
   RoomMember,
@@ -38,6 +40,11 @@ export interface RoomClientCallbacks {
   onStatusesUpdated?: (payload: {
     statuses: MemberStatus[];
     updatedBy?: { profileId: string; name: string; emoji: string; text: string } | null;
+  }) => void;
+  onLocationsUpdated?: (payload: {
+    locations: MemberLocation[];
+    locationHistory: LocationHistoryEntry[];
+    updatedBy?: { profileId: string; name: string; placeName: string } | null;
   }) => void;
   onProfileResolved?: (payload: { profileId: string; resolvedName?: string; switched: boolean }) => void;
   onPinError?: (payload: { code: string; message: string }) => void;
@@ -180,6 +187,8 @@ export class RoomClient {
     members: [],
     statuses: [],
     presence: [],
+    locations: [],
+    locationHistory: [],
     transport: "none",
     destinationId: "rayong",
     isSpecial: false
@@ -271,7 +280,9 @@ export class RoomClient {
       ...this.state,
       members: [...this.state.members],
       statuses: [...this.state.statuses],
-      presence: [...this.state.presence]
+      presence: [...this.state.presence],
+      locations: [...this.state.locations],
+      locationHistory: [...this.state.locationHistory]
     });
   }
 
@@ -549,6 +560,8 @@ export class RoomClient {
       members: [],
       statuses: [],
       presence: [],
+      locations: [],
+      locationHistory: [],
       transport: "none",
       destinationId: this.lastDest,
       isSpecial: false
@@ -613,6 +626,10 @@ export class RoomClient {
         const profileId = typeof msg.profileId === "string" ? msg.profileId : null;
         const statuses = (Array.isArray(msg.statuses) ? msg.statuses : []) as MemberStatus[];
         const presence = (Array.isArray(msg.presence) ? msg.presence : []) as MemberPresence[];
+        const locations = (Array.isArray(msg.locations) ? msg.locations : []) as MemberLocation[];
+        const locationHistory = (
+          Array.isArray(msg.locationHistory) ? msg.locationHistory : []
+        ) as LocationHistoryEntry[];
         const resolvedName = typeof msg.resolvedName === "string" ? msg.resolvedName : undefined;
         if (resolvedName && resolvedName !== this.displayName) {
           this.displayName = resolvedName;
@@ -625,6 +642,8 @@ export class RoomClient {
           members: (Array.isArray(msg.members) ? msg.members : []) as RoomMember[],
           statuses,
           presence,
+          locations,
+          locationHistory,
           transport: "online",
           destinationId: (msg.destinationId as DestinationId) ?? this.lastDest,
           isSpecial,
@@ -690,6 +709,12 @@ export class RoomClient {
         if (Array.isArray(msg.presence)) {
           this.state.presence = msg.presence as MemberPresence[];
         }
+        if (Array.isArray(msg.locations)) {
+          this.state.locations = msg.locations as MemberLocation[];
+        }
+        if (Array.isArray(msg.locationHistory)) {
+          this.state.locationHistory = msg.locationHistory as LocationHistoryEntry[];
+        }
         this.emitState();
         if (typeof msg.joinedName === "string") {
           this.cb.onToast(`${msg.joinedName} เข้ามาร่วมชมพลุด้วยกันแล้ว`);
@@ -716,6 +741,26 @@ export class RoomClient {
         this.cb.onStatusesUpdated?.({ statuses: [...statuses], updatedBy });
         break;
       }
+      case "locations_updated": {
+        const locations = (Array.isArray(msg.locations) ? msg.locations : []) as MemberLocation[];
+        const locationHistory = (
+          Array.isArray(msg.locationHistory) ? msg.locationHistory : this.state.locationHistory
+        ) as LocationHistoryEntry[];
+        this.state.locations = locations;
+        this.state.locationHistory = locationHistory;
+        this.emitState();
+        const rawUpdated = msg.updatedBy;
+        const updatedBy =
+          rawUpdated && typeof rawUpdated === "object"
+            ? (rawUpdated as { profileId: string; name: string; placeName: string })
+            : null;
+        this.cb.onLocationsUpdated?.({
+          locations: [...locations],
+          locationHistory: [...locationHistory],
+          updatedBy
+        });
+        break;
+      }
       case "profile_switched": {
         const profileId = typeof msg.profileId === "string" ? msg.profileId : null;
         const resolvedName = typeof msg.resolvedName === "string" ? msg.resolvedName : undefined;
@@ -731,6 +776,12 @@ export class RoomClient {
         }
         if (Array.isArray(msg.presence)) {
           this.state.presence = msg.presence as MemberPresence[];
+        }
+        if (Array.isArray(msg.locations)) {
+          this.state.locations = msg.locations as MemberLocation[];
+        }
+        if (Array.isArray(msg.locationHistory)) {
+          this.state.locationHistory = msg.locationHistory as LocationHistoryEntry[];
         }
         this.emitState();
         if (profileId) {
@@ -893,6 +944,8 @@ export class RoomClient {
       members: [{ id: memberId, name, profileId: memberId }],
       statuses: [],
       presence: [],
+      locations: [],
+      locationHistory: [],
       transport: "local-tabs",
       destinationId,
       isSpecial: false
@@ -1011,6 +1064,46 @@ export class RoomClient {
             updatedBy: { profileId: senderId, name: senderName, emoji, text }
           });
         }
+      } else if (msg.type === "update_location") {
+        const senderId = String(msg.senderId ?? "");
+        const lat = Number(msg.lat);
+        const lng = Number(msg.lng);
+        if (!senderId || !Number.isFinite(lat) || !Number.isFinite(lng)) return;
+        const senderName = String(msg.senderName ?? "เพื่อน");
+        const accuracy =
+          typeof msg.accuracy === "number" && Number.isFinite(msg.accuracy) ? msg.accuracy : null;
+        const now = Date.now();
+        const nextLocations = this.state.locations.filter((l) => l.profileId !== senderId);
+        nextLocations.unshift({
+          profileId: senderId,
+          name: senderName,
+          lat,
+          lng,
+          accuracy,
+          placeName: "",
+          updatedAt: now,
+          online: true
+        });
+        this.state.locations = nextLocations;
+        this.state.locationHistory = [
+          {
+            id: makeClientId(),
+            profileId: senderId,
+            name: senderName,
+            lat,
+            lng,
+            accuracy,
+            placeName: "",
+            recordedAt: now
+          },
+          ...this.state.locationHistory
+        ].slice(0, 100);
+        this.emitState();
+        this.cb.onLocationsUpdated?.({
+          locations: [...this.state.locations],
+          locationHistory: [...this.state.locationHistory],
+          updatedBy: { profileId: senderId, name: senderName, placeName: "" }
+        });
       }
     };
 
@@ -1284,6 +1377,51 @@ export class RoomClient {
     this.state.statuses = this.state.statuses.filter((s) => s.profileId !== profileId);
     this.emitState();
     this.emit({ type: "delete_status", profileId });
+  }
+
+  updateLocation(lat: number, lng: number, accuracy?: number | null): void {
+    if (!this.state.code) return;
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+    if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return;
+    const cleanAccuracy =
+      typeof accuracy === "number" && Number.isFinite(accuracy) && accuracy >= 0
+        ? Math.min(100_000, accuracy)
+        : null;
+    if (this.state.transport === "local-tabs" && this.state.profileId) {
+      const now = Date.now();
+      const nextLocations = this.state.locations.filter((l) => l.profileId !== this.state.profileId);
+      nextLocations.unshift({
+        profileId: this.state.profileId,
+        name: this.displayName,
+        lat,
+        lng,
+        accuracy: cleanAccuracy,
+        placeName: "",
+        updatedAt: now,
+        online: true
+      });
+      this.state.locations = nextLocations;
+      this.state.locationHistory = [
+        {
+          id: makeClientId(),
+          profileId: this.state.profileId,
+          name: this.displayName,
+          lat,
+          lng,
+          accuracy: cleanAccuracy,
+          placeName: "",
+          recordedAt: now
+        },
+        ...this.state.locationHistory
+      ].slice(0, 100);
+      this.emitState();
+      this.cb.onLocationsUpdated?.({
+        locations: [...this.state.locations],
+        locationHistory: [...this.state.locationHistory],
+        updatedBy: null
+      });
+    }
+    this.emit({ type: "update_location", lat, lng, accuracy: cleanAccuracy });
   }
 
   private emit(payload: Record<string, unknown>): void {

@@ -51,3 +51,40 @@ create index if not exists sky_presence_room_seen_idx
   on public.sky_presence (room_code, last_seen_at desc);
 
 alter table public.sky_presence enable row level security;
+
+create table if not exists public.sky_locations (
+  room_code text not null,
+  profile_id text not null,
+  display_name text not null,
+  lat double precision not null,
+  lng double precision not null,
+  accuracy double precision,
+  place_name text not null default '',
+  updated_at timestamptz not null default now(),
+  primary key (room_code, profile_id)
+);
+
+create index if not exists sky_locations_room_updated_idx
+  on public.sky_locations (room_code, updated_at desc);
+
+alter table public.sky_locations enable row level security;
+
+create table if not exists public.sky_location_history (
+  id uuid primary key,
+  room_code text not null,
+  profile_id text not null,
+  display_name text not null,
+  lat double precision not null,
+  lng double precision not null,
+  accuracy double precision,
+  place_name text not null default '',
+  recorded_at timestamptz not null default now()
+);
+
+create index if not exists sky_location_history_room_recorded_idx
+  on public.sky_location_history (room_code, recorded_at desc);
+
+create index if not exists sky_location_history_room_profile_recorded_idx
+  on public.sky_location_history (room_code, profile_id, recorded_at desc);
+
+alter table public.sky_location_history enable row level security;

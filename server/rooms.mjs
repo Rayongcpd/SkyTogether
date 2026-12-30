@@ -3,9 +3,16 @@ import fs from "node:fs";
 import path from "node:path";
 import { WebSocketServer } from "ws";
 import { createSupabaseStore } from "./supabaseStore.mjs";
+import { createReverseGeocoder } from "./geocode.mjs";
 
 const MAX_SAVED_LANTERNS = 30;
 const MAX_SAVED_STATUSES = 30;
+const MAX_SAVED_LOCATIONS = 30;
+const MAX_LOCATION_HISTORY_PER_PROFILE = 30;
+const MAX_ROOM_LOCATION_HISTORY = 100;
+const HISTORY_DEDUP_MIN_MS = 10 * 60 * 1000;
+const HISTORY_DEDUP_MIN_METERS = 150;
+const REUSE_PLACE_NAME_MAX_METERS = 120;
 const ROOM_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const VALID_TINTS = new Set(["gold", "rose", "jade", "shark"]);
 const VALID_DESTINATIONS = new Set([
@@ -99,6 +106,62 @@ function sanitizePresenceRecord(raw) {
   return { profileId, name, lastSeenAt };
 }
 
+function haversineMeters(lat1, lng1, lat2, lng2) {
+  const R = 6_371_000;
+  const toRad = (deg) => (deg * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+  return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function sanitizePlaceName(raw) {
+  return String(raw ?? "").trim().slice(0, 64);
+}
+
+function sanitizeCoord(raw, min, max) {
+  if (raw === null || raw === undefined || raw === "") return null;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < min || n > max) return null;
+  return n;
+}
+
+function sanitizeAccuracy(raw) {
+  if (raw === null || raw === undefined || raw === "") return null;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < 0) return null;
+  return Math.min(100_000, n);
+}
+
+function sanitizeLocationRecord(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const profileId = String(raw.profileId ?? "").trim().slice(0, 64);
+  const lat = sanitizeCoord(raw.lat, -90, 90);
+  const lng = sanitizeCoord(raw.lng, -180, 180);
+  if (!profileId || lat === null || lng === null) return null;
+  const name = sanitizeName(raw.name);
+  const accuracy = sanitizeAccuracy(raw.accuracy);
+  const placeName = sanitizePlaceName(raw.placeName);
+  const updatedAt = Number.isFinite(Number(raw.updatedAt)) ? Number(raw.updatedAt) : Date.now();
+  return { profileId, name, lat, lng, accuracy, placeName, updatedAt };
+}
+
+function sanitizeLocationHistoryRecord(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const profileId = String(raw.profileId ?? "").trim().slice(0, 64);
+  const lat = sanitizeCoord(raw.lat, -90, 90);
+  const lng = sanitizeCoord(raw.lng, -180, 180);
+  if (!profileId || lat === null || lng === null) return null;
+  const id = String(raw.id ?? "").trim().slice(0, 64) || crypto.randomUUID();
+  const name = sanitizeName(raw.name);
+  const accuracy = sanitizeAccuracy(raw.accuracy);
+  const placeName = sanitizePlaceName(raw.placeName);
+  const recordedAt = Number.isFinite(Number(raw.recordedAt)) ? Number(raw.recordedAt) : Date.now();
+  return { id, profileId, name, lat, lng, accuracy, placeName, recordedAt };
+}
+
 function generateCode(existingRooms, forbiddenCode = "") {
   for (let attempt = 0; attempt < 100; attempt++) {
     let code = "";
@@ -138,6 +201,7 @@ export function createRoomManager(options = {}) {
   const specialCode = sanitizeCode(options.specialRoomCode ?? process.env.SPECIAL_ROOM_CODE ?? "");
   const storagePath = options.storagePath ?? null;
   const store = options.store ?? null;
+  const reverseGeocode = options.reverseGeocode ?? null;
   const syncFromStoreIntervalMs = options.syncFromStoreIntervalMs ?? 0;
   const requirePinForSpecialRoom = Boolean(options.requirePinForSpecialRoom);
   let hydrated = false;
@@ -179,6 +243,20 @@ export function createRoomManager(options = {}) {
           if (clean) presence.set(clean.profileId, clean);
         }
       }
+      const locations = new Map();
+      if (Array.isArray(savedRoom.locations)) {
+        for (const item of savedRoom.locations) {
+          const clean = sanitizeLocationRecord(item);
+          if (clean) locations.set(clean.profileId, clean);
+        }
+      }
+      const locationHistory = Array.isArray(savedRoom.locationHistory)
+        ? savedRoom.locationHistory
+            .map(sanitizeLocationHistoryRecord)
+            .filter(Boolean)
+            .sort((a, b) => b.recordedAt - a.recordedAt)
+            .slice(0, MAX_ROOM_LOCATION_HISTORY)
+        : [];
       rooms.set(specialCode, {
         code: specialCode,
         destinationId: sanitizeDestination(savedRoom.destinationId),
@@ -188,6 +266,8 @@ export function createRoomManager(options = {}) {
         lanterns,
         statuses,
         presence,
+        locations,
+        locationHistory,
         cleanupTimer: null
       });
     } catch {
@@ -207,6 +287,8 @@ export function createRoomManager(options = {}) {
           lanterns: room.lanterns.slice(-MAX_SAVED_LANTERNS),
           statuses: Array.from(room.statuses.values()).slice(-MAX_SAVED_STATUSES),
           presence: Array.from(room.presence.values()).slice(-MAX_SAVED_STATUSES),
+          locations: Array.from(room.locations.values()).slice(-MAX_SAVED_LOCATIONS),
+          locationHistory: room.locationHistory.slice(0, MAX_ROOM_LOCATION_HISTORY),
           updatedAt: Date.now()
         }
       };
@@ -271,6 +353,26 @@ export function createRoomManager(options = {}) {
               }
               trimRoomPresence(room);
             }
+            if (Array.isArray(remote.locations) && remote.locations.length > 0) {
+              for (const item of remote.locations) {
+                const clean = sanitizeLocationRecord(item);
+                if (!clean) continue;
+                const existing = room.locations.get(clean.profileId);
+                if (!existing || clean.updatedAt >= existing.updatedAt) {
+                  room.locations.set(clean.profileId, clean);
+                }
+              }
+              trimRoomLocations(room);
+            }
+            if (Array.isArray(remote.locationHistory) && remote.locationHistory.length > 0) {
+              const mergedHistory = new Map();
+              for (const item of [...room.locationHistory, ...remote.locationHistory]) {
+                const clean = sanitizeLocationHistoryRecord(item);
+                if (clean) mergedHistory.set(clean.id, clean);
+              }
+              room.locationHistory = Array.from(mergedHistory.values());
+              trimRoomLocationHistory(room);
+            }
           } else {
             const onlineIds = getOnlineProfileIds(room);
             if (Array.isArray(remote.lanterns)) {
@@ -312,6 +414,37 @@ export function createRoomManager(options = {}) {
               room.presence = nextPresence;
               trimRoomPresence(room);
             }
+            if (Array.isArray(remote.locations)) {
+              const nextLocations = new Map();
+              for (const item of remote.locations) {
+                const clean = sanitizeLocationRecord(item);
+                if (clean) nextLocations.set(clean.profileId, clean);
+              }
+              for (const [profileId, existing] of room.locations.entries()) {
+                if (!onlineIds.has(profileId)) continue;
+                const remoteEntry = nextLocations.get(profileId);
+                if (!remoteEntry || existing.updatedAt > remoteEntry.updatedAt) {
+                  nextLocations.set(profileId, existing);
+                }
+              }
+              room.locations = nextLocations;
+              trimRoomLocations(room);
+            }
+            if (Array.isArray(remote.locationHistory)) {
+              const nextHistory = new Map();
+              for (const item of remote.locationHistory) {
+                const clean = sanitizeLocationHistoryRecord(item);
+                if (clean) nextHistory.set(clean.id, clean);
+              }
+              for (const existing of room.locationHistory) {
+                if (!onlineIds.has(existing.profileId)) continue;
+                if (!nextHistory.has(existing.id)) {
+                  nextHistory.set(existing.id, existing);
+                }
+              }
+              room.locationHistory = Array.from(nextHistory.values());
+              trimRoomLocationHistory(room);
+            }
           }
           persistState();
           hydrated = true;
@@ -341,6 +474,8 @@ export function createRoomManager(options = {}) {
         lanterns: [],
         statuses: new Map(),
         presence: new Map(),
+        locations: new Map(),
+        locationHistory: [],
         cleanupTimer: null
       };
       rooms.set(code, room);
@@ -386,6 +521,75 @@ export function createRoomManager(options = {}) {
       const victim = entries.shift();
       if (victim) room.presence.delete(victim.profileId);
     }
+  }
+
+  function trimRoomLocations(room) {
+    if (room.locations.size <= MAX_SAVED_LOCATIONS) return;
+    const onlineIds = getOnlineProfileIds(room);
+    const entries = Array.from(room.locations.values()).sort((a, b) => {
+      const ao = onlineIds.has(a.profileId) ? 1 : 0;
+      const bo = onlineIds.has(b.profileId) ? 1 : 0;
+      if (ao !== bo) return ao - bo;
+      return a.updatedAt - b.updatedAt;
+    });
+    while (room.locations.size > MAX_SAVED_LOCATIONS && entries.length > 0) {
+      const victim = entries.shift();
+      if (victim) room.locations.delete(victim.profileId);
+    }
+  }
+
+  function trimRoomLocationHistory(room) {
+    room.locationHistory.sort((a, b) => b.recordedAt - a.recordedAt);
+    const perProfileCount = new Map();
+    const kept = [];
+    for (const entry of room.locationHistory) {
+      const count = perProfileCount.get(entry.profileId) ?? 0;
+      if (count >= MAX_LOCATION_HISTORY_PER_PROFILE) continue;
+      perProfileCount.set(entry.profileId, count + 1);
+      kept.push(entry);
+      if (kept.length >= MAX_ROOM_LOCATION_HISTORY) break;
+    }
+    room.locationHistory = kept;
+  }
+
+  function serializeLocations(room) {
+    const onlineIds = getOnlineProfileIds(room);
+    return Array.from(room.locations.values())
+      .map((loc) => {
+        const entry = {
+          profileId: loc.profileId,
+          name: loc.name,
+          lat: loc.lat,
+          lng: loc.lng,
+          accuracy: loc.accuracy ?? null,
+          placeName: loc.placeName ?? "",
+          updatedAt: loc.updatedAt,
+          online: onlineIds.has(loc.profileId)
+        };
+        const p = room.presence.get(loc.profileId);
+        if (p) entry.lastSeenAt = p.lastSeenAt;
+        return entry;
+      })
+      .sort((a, b) => {
+        if (a.online !== b.online) return a.online ? -1 : 1;
+        return b.updatedAt - a.updatedAt;
+      });
+  }
+
+  function serializeLocationHistory(room) {
+    return room.locationHistory
+      .slice()
+      .sort((a, b) => b.recordedAt - a.recordedAt)
+      .map((entry) => ({
+        id: entry.id,
+        profileId: entry.profileId,
+        name: entry.name,
+        lat: entry.lat,
+        lng: entry.lng,
+        accuracy: entry.accuracy ?? null,
+        placeName: entry.placeName ?? "",
+        recordedAt: entry.recordedAt
+      }));
   }
 
   function touchPresence(room, profileId, name, options = {}) {
@@ -512,10 +716,16 @@ export function createRoomManager(options = {}) {
         if (!stillPresent) {
           room.statuses.delete(leaving.profileId);
           room.presence.delete(leaving.profileId);
+          room.locations.delete(leaving.profileId);
+          room.locationHistory = room.locationHistory.filter(
+            (item) => item.profileId !== leaving.profileId
+          );
           if (isSpecialCode(room.code)) {
             persistState();
             store?.deleteStatus?.(room.code, leaving.profileId);
             store?.deletePresence?.(room.code, leaving.profileId);
+            store?.deleteLocation?.(room.code, leaving.profileId);
+            store?.deleteLocationHistory?.(room.code, leaving.profileId);
           }
         }
       } else if (isSpecialCode(room.code)) {
@@ -523,6 +733,10 @@ export function createRoomManager(options = {}) {
       } else if (!stillPresent) {
         room.statuses.delete(leaving.profileId);
         room.presence.delete(leaving.profileId);
+        room.locations.delete(leaving.profileId);
+        room.locationHistory = room.locationHistory.filter(
+          (item) => item.profileId !== leaving.profileId
+        );
       }
     }
 
@@ -552,6 +766,8 @@ export function createRoomManager(options = {}) {
         members: serializeMembers(room),
         statuses: serializeStatuses(room),
         presence: serializePresence(room),
+        locations: serializeLocations(room),
+        locationHistory: serializeLocationHistory(room),
         leftName: leaving?.name ?? "เพื่อน"
       });
     }
@@ -605,6 +821,14 @@ export function createRoomManager(options = {}) {
         store?.upsertStatus?.(room.code, savedStatus);
       }
     }
+    const savedLocation = room.locations.get(profileId);
+    if (savedLocation && hasCustomName && savedLocation.name !== cleanName) {
+      savedLocation.name = cleanName;
+      if (special) {
+        persistState();
+        store?.upsertLocation?.(room.code, savedLocation);
+      }
+    }
 
     if (hasCustomName) {
       for (const existing of room.members.values()) {
@@ -622,6 +846,8 @@ export function createRoomManager(options = {}) {
     const members = serializeMembers(room);
     const statuses = serializeStatuses(room);
     const presence = serializePresence(room);
+    const locations = serializeLocations(room);
+    const locationHistory = serializeLocationHistory(room);
     safeSend(ws, {
       type: "room_joined",
       code: room.code,
@@ -633,6 +859,8 @@ export function createRoomManager(options = {}) {
       members,
       statuses,
       presence,
+      locations,
+      locationHistory,
       isSpecial: special,
       hasCloudStore: Boolean(store),
       lanterns: special ? room.lanterns : [],
@@ -646,7 +874,9 @@ export function createRoomManager(options = {}) {
         destinationId: room.destinationId,
         members,
         statuses,
-        presence
+        presence,
+        locations,
+        locationHistory
       };
       if (!replacedExisting) {
         statePayload.joinedName = cleanName;
@@ -844,6 +1074,14 @@ export function createRoomManager(options = {}) {
                 store?.upsertStatus?.(room.code, savedStatus);
               }
             }
+            const savedLocation = room.locations.get(nextProfileId);
+            if (savedLocation && effectiveHasCustomName && savedLocation.name !== cleanName) {
+              savedLocation.name = cleanName;
+              if (special) {
+                persistState();
+                store?.upsertLocation?.(room.code, savedLocation);
+              }
+            }
             if (effectiveHasCustomName) {
               for (const other of room.members.values()) {
                 if (other.profileId === nextProfileId && other.name !== cleanName) {
@@ -858,6 +1096,8 @@ export function createRoomManager(options = {}) {
             const members = serializeMembers(room);
             const statuses = serializeStatuses(room);
             const presence = serializePresence(room);
+            const locations = serializeLocations(room);
+            const locationHistory = serializeLocationHistory(room);
             safeSend(ws, {
               type: "room_joined",
               code: room.code,
@@ -869,6 +1109,8 @@ export function createRoomManager(options = {}) {
               members,
               statuses,
               presence,
+              locations,
+              locationHistory,
               isSpecial: special,
               hasCloudStore: Boolean(store),
               lanterns: special ? room.lanterns : [],
@@ -881,7 +1123,9 @@ export function createRoomManager(options = {}) {
                 destinationId: room.destinationId,
                 members,
                 statuses,
-                presence
+                presence,
+                locations,
+                locationHistory
               });
             }
             return;
@@ -950,13 +1194,23 @@ export function createRoomManager(options = {}) {
             store?.upsertStatus?.(room.code, existingStatus);
           }
         }
+        const existingLocation = room.locations.get(member.profileId);
+        if (existingLocation) {
+          existingLocation.name = newName;
+          if (special) {
+            persistState();
+            store?.upsertLocation?.(room.code, existingLocation);
+          }
+        }
         broadcast(room, {
           type: "room_state",
           code: room.code,
           destinationId: room.destinationId,
           members: serializeMembers(room),
           statuses: serializeStatuses(room),
-          presence: serializePresence(room)
+          presence: serializePresence(room),
+          locations: serializeLocations(room),
+          locationHistory: serializeLocationHistory(room)
         });
         break;
       }
@@ -1028,6 +1282,154 @@ export function createRoomManager(options = {}) {
         });
         break;
       }
+      case "update_location": {
+        const lat = sanitizeCoord(msg.lat, -90, 90);
+        const lng = sanitizeCoord(msg.lng, -180, 180);
+        if (lat === null || lng === null) return;
+        const accuracy = sanitizeAccuracy(msg.accuracy);
+        let placeName = sanitizePlaceName(msg.placeName);
+        const now = Date.now();
+
+        touchPresence(room, member.profileId, member.name, { persist: true, ts: now });
+
+        const previousLocation = room.locations.get(member.profileId);
+        if (
+          !placeName &&
+          previousLocation?.placeName &&
+          haversineMeters(previousLocation.lat, previousLocation.lng, lat, lng) <
+            REUSE_PLACE_NAME_MAX_METERS
+        ) {
+          placeName = previousLocation.placeName;
+        }
+
+        const record = {
+          profileId: member.profileId,
+          name: member.name,
+          lat,
+          lng,
+          accuracy,
+          placeName,
+          updatedAt: now
+        };
+        room.locations.set(member.profileId, record);
+        trimRoomLocations(room);
+
+        const lastHistory = room.locationHistory.find((item) => item.profileId === member.profileId);
+        const shouldAppendHistory =
+          !lastHistory ||
+          haversineMeters(lastHistory.lat, lastHistory.lng, lat, lng) >= HISTORY_DEDUP_MIN_METERS ||
+          now - lastHistory.recordedAt >= HISTORY_DEDUP_MIN_MS;
+
+        let historyEntry = null;
+        if (shouldAppendHistory) {
+          historyEntry = {
+            id: crypto.randomUUID(),
+            profileId: member.profileId,
+            name: member.name,
+            lat,
+            lng,
+            accuracy,
+            placeName,
+            recordedAt: now
+          };
+          room.locationHistory.unshift(historyEntry);
+          trimRoomLocationHistory(room);
+        }
+
+        room.updatedAt = now;
+        if (special) {
+          persistState();
+          store?.upsertLocation?.(room.code, record);
+          if (historyEntry) {
+            store?.insertLocationHistory?.(room.code, historyEntry);
+          }
+        }
+
+        broadcast(room, {
+          type: "locations_updated",
+          locations: serializeLocations(room),
+          locationHistory: serializeLocationHistory(room),
+          updatedBy: {
+            profileId: record.profileId,
+            name: record.name,
+            placeName: record.placeName
+          }
+        });
+
+        if (!record.placeName && typeof reverseGeocode === "function") {
+          const roomCodeSnapshot = room.code;
+          const profileIdSnapshot = member.profileId;
+          const historyIdSnapshot = historyEntry?.id ?? null;
+          Promise.resolve(reverseGeocode(lat, lng))
+            .then((resolvedRaw) => {
+              const resolvedPlace = sanitizePlaceName(resolvedRaw);
+              if (!resolvedPlace) return;
+              const liveRoom = rooms.get(roomCodeSnapshot);
+              if (!liveRoom) return;
+
+              let changed = false;
+              const latest = liveRoom.locations.get(profileIdSnapshot);
+              if (latest && latest.updatedAt === now) {
+                latest.placeName = resolvedPlace;
+                changed = true;
+                if (isSpecialCode(roomCodeSnapshot)) {
+                  store?.upsertLocation?.(roomCodeSnapshot, latest);
+                }
+              }
+
+              if (historyIdSnapshot) {
+                const targetHistory = liveRoom.locationHistory.find(
+                  (item) => item.id === historyIdSnapshot
+                );
+                if (targetHistory) {
+                  targetHistory.placeName = resolvedPlace;
+                  changed = true;
+                  if (isSpecialCode(roomCodeSnapshot)) {
+                    store?.updateLocationHistoryPlaceName?.(
+                      roomCodeSnapshot,
+                      historyIdSnapshot,
+                      resolvedPlace
+                    );
+                  }
+                }
+              }
+
+              if (changed) {
+                if (isSpecialCode(roomCodeSnapshot)) persistState();
+                broadcast(liveRoom, {
+                  type: "locations_updated",
+                  locations: serializeLocations(liveRoom),
+                  locationHistory: serializeLocationHistory(liveRoom),
+                  updatedBy: null
+                });
+              }
+            })
+            .catch(() => {
+              // Ignore reverse geocoding failures gracefully
+            });
+        }
+        break;
+      }
+      case "delete_location": {
+        const targetId = String(msg.profileId ?? "").trim();
+        if (!targetId || targetId !== member.profileId) return;
+        room.locations.delete(targetId);
+        room.locationHistory = room.locationHistory.filter((item) => item.profileId !== targetId);
+        room.updatedAt = Date.now();
+        touchPresence(room, member.profileId, member.name, { persist: true });
+        if (special) {
+          persistState();
+          store?.deleteLocation?.(room.code, targetId);
+          store?.deleteLocationHistory?.(room.code, targetId);
+        }
+        broadcast(room, {
+          type: "locations_updated",
+          locations: serializeLocations(room),
+          locationHistory: serializeLocationHistory(room),
+          updatedBy: null
+        });
+        break;
+      }
       case "switch_profile": {
         const cleanKey = sanitizeProfileKey(msg.profileKey);
         if (cleanKey.length < 4) {
@@ -1058,6 +1460,14 @@ export function createRoomManager(options = {}) {
           member.name = savedPresence.name;
         }
         if (hasCustomName) {
+          const existingLoc = room.locations.get(newProfileId);
+          if (existingLoc && existingLoc.name !== member.name) {
+            existingLoc.name = member.name;
+            if (special) {
+              persistState();
+              store?.upsertLocation?.(room.code, existingLoc);
+            }
+          }
           for (const other of room.members.values()) {
             if (other.profileId === newProfileId && other.name !== member.name) {
               other.name = member.name;
@@ -1081,13 +1491,17 @@ export function createRoomManager(options = {}) {
         const members = serializeMembers(room);
         const statuses = serializeStatuses(room);
         const presence = serializePresence(room);
+        const locations = serializeLocations(room);
+        const locationHistory = serializeLocationHistory(room);
         safeSend(ws, {
           type: "profile_switched",
           profileId: newProfileId,
           resolvedName: member.name,
           members,
           statuses,
-          presence
+          presence,
+          locations,
+          locationHistory
         });
         broadcast(
           room,
@@ -1097,7 +1511,9 @@ export function createRoomManager(options = {}) {
             destinationId: room.destinationId,
             members,
             statuses,
-            presence
+            presence,
+            locations,
+            locationHistory
           },
           member.id
         );
@@ -1376,6 +1792,8 @@ export function createRoomManager(options = {}) {
         members: serializeMembers(r),
         statuses: serializeStatuses(r),
         presence: serializePresence(r),
+        locations: serializeLocations(r),
+        locationHistory: serializeLocationHistory(r),
         isSpecial: isSpecialCode(r.code),
         lanterns: [...r.lanterns]
       };
@@ -1390,9 +1808,11 @@ export function attachRoomServer(httpServer) {
   const wss = new WebSocketServer({ noServer: true });
   const storagePath = path.resolve(process.cwd(), "data", "rooms-state.json");
   const store = createSupabaseStore();
+  const geocoder = createReverseGeocoder();
   const manager = createRoomManager({
     storagePath,
     store,
+    reverseGeocode: geocoder.reverseGeocode,
     syncFromStoreIntervalMs: 5_000,
     requirePinForSpecialRoom: true
   });

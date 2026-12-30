@@ -306,9 +306,11 @@ describe("RoomClient reliability", () => {
     };
 
     const statusEvents: unknown[] = [];
+    const locationEvents: unknown[] = [];
     const profileEvents: unknown[] = [];
     const { cb } = makeCallbacks();
     cb.onStatusesUpdated = (p) => statusEvents.push(p);
+    cb.onLocationsUpdated = (p) => locationEvents.push(p);
     cb.onProfileResolved = (p) => profileEvents.push(p);
 
     const client = new RoomClient(cb, {
@@ -404,6 +406,46 @@ describe("RoomClient reliability", () => {
       resolvedName: "ฟ้า",
       switched: true
     });
+
+    client.updateLocation(13.7563, 100.5018, 15);
+    expect(ws.sent.at(-1)).toMatchObject({
+      type: "update_location",
+      lat: 13.7563,
+      lng: 100.5018,
+      accuracy: 15
+    });
+
+    ws.serverMessage({
+      type: "locations_updated",
+      locations: [
+        {
+          profileId: "pid-sky77",
+          name: "ฟ้า",
+          lat: 13.7563,
+          lng: 100.5018,
+          accuracy: 15,
+          placeName: "พระนคร, กรุงเทพมหานคร",
+          updatedAt: 3100,
+          online: true
+        }
+      ],
+      locationHistory: [
+        {
+          id: "hist-1",
+          profileId: "pid-sky77",
+          name: "ฟ้า",
+          lat: 13.7563,
+          lng: 100.5018,
+          accuracy: 15,
+          placeName: "พระนคร, กรุงเทพมหานคร",
+          recordedAt: 3100
+        }
+      ],
+      updatedBy: { profileId: "pid-sky77", name: "ฟ้า", placeName: "พระนคร, กรุงเทพมหานคร" }
+    });
+    expect(client.getState().locations[0].placeName).toBe("พระนคร, กรุงเทพมหานคร");
+    expect(client.getState().locationHistory).toHaveLength(1);
+    expect(locationEvents).toHaveLength(1);
 
     client.dispose();
   });

@@ -1,3 +1,9 @@
+function isValidCoord(val, min, max) {
+  if (val === null || val === undefined || val === "") return false;
+  const n = Number(val);
+  return Number.isFinite(n) && n >= min && n <= max;
+}
+
 /**
  * Lightweight Supabase PostgREST persistence adapter using native Node fetch (zero dependencies).
  * Supports both modern `sb_secret_...` API keys and legacy JWT `service_role` keys.
@@ -125,7 +131,74 @@ export function createSupabaseStore(options = {}) {
           );
         }
 
-        return { destinationId, lanterns, statuses, presence };
+        // Load locations independently so missing sky_locations table never breaks room loading
+        let locations = [];
+        try {
+          const locationsRes = await request(
+            `/sky_locations?room_code=eq.${encodedRoom}&select=profile_id,display_name,lat,lng,accuracy,place_name,updated_at&order=updated_at.desc&limit=50`
+          );
+          if (locationsRes.status !== 204) {
+            const locationRows = await locationsRes.json();
+            if (Array.isArray(locationRows)) {
+              locations = locationRows
+                .filter((row) => isValidCoord(row?.lat, -90, 90) && isValidCoord(row?.lng, -180, 180))
+                .map((row) => ({
+                  profileId: String(row.profile_id ?? "").trim(),
+                  name: String(row.display_name ?? "เพื่อน").trim() || "เพื่อน",
+                  lat: Number(row.lat),
+                  lng: Number(row.lng),
+                  accuracy:
+                    row.accuracy !== null && row.accuracy !== undefined && Number.isFinite(Number(row.accuracy))
+                      ? Math.max(0, Math.min(100_000, Number(row.accuracy)))
+                      : null,
+                  placeName: String(row.place_name ?? "").trim().slice(0, 64),
+                  updatedAt: row.updated_at ? Date.parse(row.updated_at) || Date.now() : Date.now()
+                }))
+                .filter((item) => item.profileId);
+            }
+          }
+        } catch (locationErr) {
+          console.warn(
+            "Supabase loadLocations skipped:",
+            locationErr instanceof Error ? locationErr.message : locationErr
+          );
+        }
+
+        // Load location history independently so missing sky_location_history table never breaks room loading
+        let locationHistory = [];
+        try {
+          const historyRes = await request(
+            `/sky_location_history?room_code=eq.${encodedRoom}&select=id,profile_id,display_name,lat,lng,accuracy,place_name,recorded_at&order=recorded_at.desc&limit=100`
+          );
+          if (historyRes.status !== 204) {
+            const historyRows = await historyRes.json();
+            if (Array.isArray(historyRows)) {
+              locationHistory = historyRows
+                .filter((row) => isValidCoord(row?.lat, -90, 90) && isValidCoord(row?.lng, -180, 180))
+                .map((row) => ({
+                  id: String(row.id ?? "").trim(),
+                  profileId: String(row.profile_id ?? "").trim(),
+                  name: String(row.display_name ?? "เพื่อน").trim() || "เพื่อน",
+                  lat: Number(row.lat),
+                  lng: Number(row.lng),
+                  accuracy:
+                    row.accuracy !== null && row.accuracy !== undefined && Number.isFinite(Number(row.accuracy))
+                      ? Math.max(0, Math.min(100_000, Number(row.accuracy)))
+                      : null,
+                  placeName: String(row.place_name ?? "").trim().slice(0, 64),
+                  recordedAt: row.recorded_at ? Date.parse(row.recorded_at) || Date.now() : Date.now()
+                }))
+                .filter((item) => item.id && item.profileId);
+            }
+          }
+        } catch (historyErr) {
+          console.warn(
+            "Supabase loadLocationHistory skipped:",
+            historyErr instanceof Error ? historyErr.message : historyErr
+          );
+        }
+
+        return { destinationId, lanterns, statuses, presence, locations, locationHistory };
       } catch (err) {
         console.warn("Supabase loadRoom failed:", err instanceof Error ? err.message : err);
         return null;
@@ -273,6 +346,97 @@ export function createSupabaseStore(options = {}) {
         });
       } catch (err) {
         console.warn("Supabase deletePresence failed:", err instanceof Error ? err.message : err);
+      }
+    },
+
+    async upsertLocation(roomCode, location) {
+      try {
+        await request("/sky_locations?on_conflict=room_code,profile_id", {
+          method: "POST",
+          headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
+          body: JSON.stringify({
+            room_code: roomCode,
+            profile_id: location.profileId,
+            display_name: location.name,
+            lat: location.lat,
+            lng: location.lng,
+            accuracy: location.accuracy ?? null,
+            place_name: location.placeName ?? "",
+            updated_at: new Date(location.updatedAt).toISOString()
+          })
+        });
+      } catch (err) {
+        console.warn("Supabase upsertLocation failed:", err instanceof Error ? err.message : err);
+      }
+    },
+
+    async deleteLocation(roomCode, profileId) {
+      const encodedRoom = encodeURIComponent(roomCode);
+      const encodedProfileId = encodeURIComponent(profileId);
+      try {
+        await request(`/sky_locations?room_code=eq.${encodedRoom}&profile_id=eq.${encodedProfileId}`, {
+          method: "DELETE",
+          headers: { Prefer: "return=minimal" }
+        });
+      } catch (err) {
+        console.warn("Supabase deleteLocation failed:", err instanceof Error ? err.message : err);
+      }
+    },
+
+    async insertLocationHistory(roomCode, entry) {
+      try {
+        await request("/sky_location_history", {
+          method: "POST",
+          headers: { Prefer: "return=minimal" },
+          body: JSON.stringify({
+            id: entry.id,
+            room_code: roomCode,
+            profile_id: entry.profileId,
+            display_name: entry.name,
+            lat: entry.lat,
+            lng: entry.lng,
+            accuracy: entry.accuracy ?? null,
+            place_name: entry.placeName ?? "",
+            recorded_at: new Date(entry.recordedAt).toISOString()
+          })
+        });
+      } catch (err) {
+        console.warn("Supabase insertLocationHistory failed:", err instanceof Error ? err.message : err);
+      }
+    },
+
+    async updateLocationHistoryPlaceName(roomCode, id, placeName) {
+      const encodedRoom = encodeURIComponent(roomCode);
+      const encodedId = encodeURIComponent(id);
+      try {
+        await request(`/sky_location_history?room_code=eq.${encodedRoom}&id=eq.${encodedId}`, {
+          method: "PATCH",
+          headers: { Prefer: "return=minimal" },
+          body: JSON.stringify({
+            place_name: String(placeName ?? "").trim().slice(0, 64)
+          })
+        });
+      } catch (err) {
+        console.warn(
+          "Supabase updateLocationHistoryPlaceName failed:",
+          err instanceof Error ? err.message : err
+        );
+      }
+    },
+
+    async deleteLocationHistory(roomCode, profileId) {
+      const encodedRoom = encodeURIComponent(roomCode);
+      const encodedProfileId = encodeURIComponent(profileId);
+      try {
+        await request(
+          `/sky_location_history?room_code=eq.${encodedRoom}&profile_id=eq.${encodedProfileId}`,
+          {
+            method: "DELETE",
+            headers: { Prefer: "return=minimal" }
+          }
+        );
+      } catch (err) {
+        console.warn("Supabase deleteLocationHistory failed:", err instanceof Error ? err.message : err);
       }
     }
   };

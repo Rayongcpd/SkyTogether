@@ -167,6 +167,29 @@ export interface MemberPresence {
   online?: boolean;
 }
 
+export interface MemberLocation {
+  profileId: string;
+  name: string;
+  lat: number;
+  lng: number;
+  accuracy: number | null;
+  placeName: string;
+  updatedAt: number;
+  online?: boolean;
+  lastSeenAt?: number;
+}
+
+export interface LocationHistoryEntry {
+  id: string;
+  profileId: string;
+  name: string;
+  lat: number;
+  lng: number;
+  accuracy: number | null;
+  placeName: string;
+  recordedAt: number;
+}
+
 export interface RoomMember {
   id: string;
   name: string;
@@ -181,6 +204,8 @@ export interface RoomState {
   members: RoomMember[];
   statuses: MemberStatus[];
   presence: MemberPresence[];
+  locations: MemberLocation[];
+  locationHistory: LocationHistoryEntry[];
   transport: "none" | "connecting" | "online" | "reconnecting" | "local-tabs";
   destinationId: DestinationId;
   isSpecial?: boolean;

@@ -172,9 +172,18 @@ export interface HudElements {
   roomActiveView: HTMLElement;
   roomReconnectNotice: HTMLElement;
   tabRoomStatus: HTMLButtonElement;
+  tabRoomMap: HTMLButtonElement;
   tabRoomManage: HTMLButtonElement;
   panelRoomStatus: HTMLElement;
+  panelRoomMap: HTMLElement;
   panelRoomManage: HTMLElement;
+  mapGpsStatus: HTMLElement;
+  fitMapBoundsBtn: HTMLButtonElement;
+  refreshLocationBtn: HTMLButtonElement;
+  roomMapCanvas: HTMLElement;
+  mapMemberCards: HTMLElement;
+  mapHistoryFilters: HTMLElement;
+  mapHistoryList: HTMLElement;
   roomActiveHint: HTMLElement;
   displayNameInput: HTMLInputElement;
   activeNameInput: HTMLInputElement;
@@ -346,9 +355,18 @@ export function getHudElements(): HudElements {
     roomActiveView: byId("roomActiveView"),
     roomReconnectNotice: byId("roomReconnectNotice"),
     tabRoomStatus: byId("tabRoomStatus"),
+    tabRoomMap: byId("tabRoomMap"),
     tabRoomManage: byId("tabRoomManage"),
     panelRoomStatus: byId("panelRoomStatus"),
+    panelRoomMap: byId("panelRoomMap"),
     panelRoomManage: byId("panelRoomManage"),
+    mapGpsStatus: byId("mapGpsStatus"),
+    fitMapBoundsBtn: byId("fitMapBoundsBtn"),
+    refreshLocationBtn: byId("refreshLocationBtn"),
+    roomMapCanvas: byId("roomMapCanvas"),
+    mapMemberCards: byId("mapMemberCards"),
+    mapHistoryFilters: byId("mapHistoryFilters"),
+    mapHistoryList: byId("mapHistoryList"),
     roomActiveHint: byId("roomActiveHint"),
     displayNameInput: byId("displayNameInput"),
     activeNameInput: byId("activeNameInput"),

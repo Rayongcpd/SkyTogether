@@ -30,7 +30,9 @@ import { SharkBuddyEngine } from "./engine/sharkBuddy";
 import { WaterRenderer } from "./engine/waterRenderer";
 import { WebGLEngine } from "./engine/webgl/webglEngine";
 import { createSceneRegistry } from "./scenes";
+import { requestBrowserLocation } from "./services/locationService";
 import { RoomClient } from "./services/roomClient";
+import { createRoomMapController } from "./ui/roomMap";
 import {
   bindLanternTintSelector,
   buildDockControls,
@@ -593,6 +595,57 @@ function refreshStatusViews(): void {
   syncRoomUI(el, room);
 }
 
+const roomMap = createRoomMapController({
+  canvas: el.roomMapCanvas,
+  gpsStatus: el.mapGpsStatus,
+  refreshBtn: el.refreshLocationBtn,
+  fitBtn: el.fitMapBoundsBtn,
+  memberCards: el.mapMemberCards,
+  historyFilters: el.mapHistoryFilters,
+  historyList: el.mapHistoryList
+});
+
+let activeRoomTab: "status" | "map" | "manage" = "status";
+let lastAutoGeoKey: string | null = null;
+let lastAutoGeoAt = 0;
+let isCapturingLocation = false;
+const AUTO_GEO_COOLDOWN_MS = 2 * 60 * 1000;
+
+async function captureAndSendLocation(manual = false): Promise<void> {
+  const state = roomClient.getState();
+  if (!state.code || isCapturingLocation) return;
+
+  if (!manual) {
+    const key = `${state.code}:${state.profileId ?? ""}`;
+    if (lastAutoGeoKey === key && Date.now() - lastAutoGeoAt < AUTO_GEO_COOLDOWN_MS) {
+      return;
+    }
+    lastAutoGeoKey = key;
+    lastAutoGeoAt = Date.now();
+  }
+
+  isCapturingLocation = true;
+  roomMap.setGpsStatus("loading", "กำลังจับพิกัด GPS...");
+  try {
+    const res = await requestBrowserLocation();
+    if (!roomClient.getState().code) return;
+    if (res.ok) {
+      roomClient.updateLocation(res.lat, res.lng, res.accuracy);
+      roomMap.setGpsStatus("ok", "📍 อัปเดตตำแหน่งแล้ว");
+      if (manual) {
+        showToast(el, "อัปเดตตำแหน่งบนแผนที่แล้ว 📍");
+      }
+    } else {
+      roomMap.setGpsStatus("error", res.message);
+      if (manual) {
+        showToast(el, res.message);
+      }
+    }
+  } finally {
+    isCapturingLocation = false;
+  }
+}
+
 function syncRoomUrlParam(code: string | null): void {
   try {
     const url = new URL(window.location.href);
@@ -613,6 +666,7 @@ const roomClient = new RoomClient(
   {
     onStateChange: (state) => {
       syncRoomUI(el, state);
+      roomMap.update(state);
       const prevCode = prevRoomCode;
       if (state.code && state.code === prevCode) {
         if (state.members.length > prevMemberCount) {
@@ -641,6 +695,9 @@ const roomClient = new RoomClient(
         whisperHistory.clear();
         resetClearWhisperHistoryConfirm();
         refreshWhisperHistoryUI(false);
+        roomMap.reset();
+        lastAutoGeoKey = null;
+        lastAutoGeoAt = 0;
         senderActivity.clear();
         clearLauncherActivity(el.launcherActivity);
         if (launcherExpiryTimer !== null) {
@@ -660,6 +717,14 @@ const roomClient = new RoomClient(
       refreshStatusViews();
       if (updatedBy && updatedBy.profileId !== myProfileId) {
         showToast(el, `${updatedBy.emoji} ${updatedBy.name}: ${updatedBy.text}`);
+      }
+    },
+    onLocationsUpdated: ({ updatedBy }) => {
+      const state = roomClient.getState();
+      roomMap.update(state);
+      if (updatedBy && updatedBy.profileId !== state.profileId) {
+        const suffix = updatedBy.placeName ? ` • ${updatedBy.placeName}` : "";
+        showToast(el, `📍 ${updatedBy.name} อัปเดตตำแหน่ง${suffix}`);
       }
     },
     onProfileResolved: ({ profileId, resolvedName, switched }) => {
@@ -688,6 +753,9 @@ const roomClient = new RoomClient(
       }
       syncProfilePinUI(el, roomClient.getProfileKey());
       refreshStatusViews();
+      if (roomClient.getState().code) {
+        void captureAndSendLocation(false);
+      }
     },
     onPinError: ({ code, message }) => {
       pinGateBusy = false;
@@ -912,19 +980,28 @@ function syncMoreMenuIndicators(): void {
   el.moreActiveDot.classList.toggle("visible", soundEnabled || playing);
 }
 
-function setActiveRoomTab(tab: "status" | "manage"): void {
+function setActiveRoomTab(tab: "status" | "map" | "manage"): void {
+  activeRoomTab = tab;
   const isStatus = tab === "status";
+  const isMap = tab === "map";
+  const isManage = tab === "manage";
   el.tabRoomStatus.classList.toggle("active", isStatus);
   el.tabRoomStatus.setAttribute("aria-selected", String(isStatus));
-  el.tabRoomManage.classList.toggle("active", !isStatus);
-  el.tabRoomManage.setAttribute("aria-selected", String(!isStatus));
+  el.tabRoomMap.classList.toggle("active", isMap);
+  el.tabRoomMap.setAttribute("aria-selected", String(isMap));
+  el.tabRoomManage.classList.toggle("active", isManage);
+  el.tabRoomManage.setAttribute("aria-selected", String(isManage));
   el.panelRoomStatus.style.display = isStatus ? "flex" : "none";
-  el.panelRoomManage.style.display = isStatus ? "none" : "flex";
+  el.panelRoomMap.style.display = isMap ? "flex" : "none";
+  el.panelRoomManage.style.display = isManage ? "flex" : "none";
+  if (isMap) {
+    roomMap.show(roomClient.getState());
+  }
 }
 
 function openRoomModal(): void {
   closeAllPopovers();
-  setActiveRoomTab("status");
+  setActiveRoomTab(activeRoomTab === "map" ? "map" : "status");
   syncProfilePinUI(el, roomClient.getProfileKey());
   syncStatusControls(el, getActiveSelfStatus());
   syncRoomUI(el, roomClient.getState());
@@ -1997,7 +2074,10 @@ el.roomModal.addEventListener("click", (e) => {
 });
 
 el.tabRoomStatus.addEventListener("click", () => setActiveRoomTab("status"));
+el.tabRoomMap.addEventListener("click", () => setActiveRoomTab("map"));
 el.tabRoomManage.addEventListener("click", () => setActiveRoomTab("manage"));
+el.refreshLocationBtn.addEventListener("click", () => void captureAndSendLocation(true));
+el.fitMapBoundsBtn.addEventListener("click", () => roomMap.fitAll());
 
 el.tabCreate.addEventListener("click", () => {
   el.tabCreate.classList.add("active");

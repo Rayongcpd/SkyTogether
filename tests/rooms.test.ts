@@ -1316,4 +1316,142 @@ describe("Watch Together room manager", () => {
     });
     expect(upsertedPresence).toHaveLength(1);
   });
+
+  it("handles update_location with validation, history dedup, async reverseGeocode, special persistence, and delete_location", async () => {
+    const upsertedLocations: Array<{ profileId: string; placeName: string }> = [];
+    const insertedHistory: Array<{ id: string; placeName: string }> = [];
+    const patchedHistory: Array<{ id: string; placeName: string }> = [];
+    const deletedLocations: string[] = [];
+    const deletedHistory: string[] = [];
+    let geocodeCalls = 0;
+
+    const mockStore = {
+      async loadRoom() {
+        return {
+          destinationId: "rayong",
+          lanterns: [],
+          statuses: [],
+          presence: [],
+          locations: [],
+          locationHistory: []
+        };
+      },
+      async saveDestination() {},
+      async insertLantern() {},
+      async upsertLanterns() {},
+      async deleteLantern() {},
+      async clearLanterns() {},
+      async upsertStatus() {},
+      async deleteStatus() {},
+      async upsertPresence() {},
+      async deletePresence() {},
+      async upsertLocation(_code: string, loc: { profileId: string; placeName: string }) {
+        upsertedLocations.push({ profileId: loc.profileId, placeName: loc.placeName });
+      },
+      async deleteLocation(_code: string, profileId: string) {
+        deletedLocations.push(profileId);
+      },
+      async insertLocationHistory(_code: string, entry: { id: string; placeName: string }) {
+        insertedHistory.push({ id: entry.id, placeName: entry.placeName });
+      },
+      async updateLocationHistoryPlaceName(_code: string, id: string, placeName: string) {
+        patchedHistory.push({ id, placeName });
+      },
+      async deleteLocationHistory(_code: string, profileId: string) {
+        deletedHistory.push(profileId);
+      }
+    };
+
+    const manager = createRoomManager({
+      specialRoomCode: "MAP999",
+      store: mockStore,
+      cleanupGraceMs: 0,
+      reverseGeocode: async (lat: number, _lng: number) => {
+        geocodeCalls++;
+        return lat > 13.7 ? "พระนคร, กรุงเทพมหานคร" : "ปากน้ำ, ระยอง";
+      }
+    });
+
+    const user = makeFakeSocket();
+    manager.handleMessage(
+      user,
+      JSON.stringify({
+        type: "join_room",
+        code: "MAP999",
+        name: "ฟ้า",
+        clientId: "dev-1",
+        profileKey: "1234"
+      })
+    );
+    await new Promise((r) => setTimeout(r, 15));
+
+    const joined = user.sent.find((m) => m.type === "room_joined");
+    const profileId = String(joined?.profileId);
+
+    // Rejects invalid / null coordinates
+    const sentBeforeInvalid = user.sent.length;
+    manager.handleMessage(user, JSON.stringify({ type: "update_location", lat: null, lng: 100.5 }));
+    manager.handleMessage(user, JSON.stringify({ type: "update_location", lat: 999, lng: 100.5 }));
+    expect(user.sent.length).toBe(sentBeforeInvalid);
+
+    // Valid location triggers immediate broadcast + async reverse geocode update
+    manager.handleMessage(
+      user,
+      JSON.stringify({ type: "update_location", lat: 13.7563, lng: 100.5018, accuracy: 20 })
+    );
+    await new Promise((r) => setTimeout(r, 20));
+    expect(geocodeCalls).toBe(1);
+    expect(manager.getRoom("MAP999")?.locations[0]).toMatchObject({
+      profileId,
+      name: "ฟ้า",
+      placeName: "พระนคร, กรุงเทพมหานคร"
+    });
+    expect(manager.getRoom("MAP999")?.locationHistory).toHaveLength(1);
+    expect(insertedHistory).toHaveLength(1);
+    expect(patchedHistory).toHaveLength(1);
+    expect(patchedHistory[0].placeName).toBe("พระนคร, กรุงเทพมหานคร");
+
+    // Near-identical location within 150m & 10m reuses placeName and does NOT append history
+    manager.handleMessage(
+      user,
+      JSON.stringify({ type: "update_location", lat: 13.7564, lng: 100.5019, accuracy: 15 })
+    );
+    await new Promise((r) => setTimeout(r, 15));
+    expect(geocodeCalls).toBe(1);
+    expect(manager.getRoom("MAP999")?.locationHistory).toHaveLength(1);
+
+    // Moving far away (>= 150m) appends a second history entry and geocodes again
+    manager.handleMessage(
+      user,
+      JSON.stringify({ type: "update_location", lat: 12.6814, lng: 101.2816, accuracy: 30 })
+    );
+    await new Promise((r) => setTimeout(r, 20));
+    expect(geocodeCalls).toBe(2);
+    expect(manager.getRoom("MAP999")?.locationHistory).toHaveLength(2);
+    expect(manager.getRoom("MAP999")?.locations[0].placeName).toBe("ปากน้ำ, ระยอง");
+
+    // Normal disconnect keeps persisted locations in special room
+    manager.handleClose(user);
+    expect(manager.getRoom("MAP999")?.locations).toHaveLength(1);
+    expect(manager.getRoom("MAP999")?.locationHistory).toHaveLength(2);
+
+    // Rejoin & delete own location
+    const user2 = makeFakeSocket();
+    manager.handleMessage(
+      user2,
+      JSON.stringify({
+        type: "join_room",
+        code: "MAP999",
+        name: "ฟ้า",
+        clientId: "dev-2",
+        profileKey: "1234"
+      })
+    );
+    await new Promise((r) => setTimeout(r, 15));
+    manager.handleMessage(user2, JSON.stringify({ type: "delete_location", profileId }));
+    expect(manager.getRoom("MAP999")?.locations).toHaveLength(0);
+    expect(manager.getRoom("MAP999")?.locationHistory).toHaveLength(0);
+    expect(deletedLocations).toContain(profileId);
+    expect(deletedHistory).toContain(profileId);
+  });
 });
