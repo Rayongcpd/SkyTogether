@@ -40,33 +40,217 @@ interface LanternSpark {
 
 const MAX_LANTERN_SPARKS = 32;
 
+const thaiGraphemeSegmenter =
+  typeof Intl !== "undefined" && "Segmenter" in Intl
+    ? new Intl.Segmenter("th", { granularity: "grapheme" })
+    : null;
+const thaiWordSegmenter =
+  typeof Intl !== "undefined" && "Segmenter" in Intl
+    ? new Intl.Segmenter("th", { granularity: "word" })
+    : null;
+
+const COMBINING_START_RE = /^[\u0E31\u0E34-\u0E3A\u0E47-\u0E4E\p{M}\uFE0E\uFE0F]/u;
+const THAI_LEADING_VOWEL_END_RE = /[เแโใไ]$/;
+const NON_LINE_START_TOKEN_RE = /^[:;.,!?)\]}”’ๆฯ]+$/;
+const OPENING_PUNCT_END_RE = /[(\[{“‘]$/;
+const THAI_NON_LINE_START_CHAR_RE = /^[ะาำๅๆฯ\u0E31\u0E34-\u0E3A\u0E47-\u0E4E:;.,!?)\]}”’]/;
+
+function splitGraphemes(text: string): string[] {
+  const raw = thaiGraphemeSegmenter
+    ? Array.from(thaiGraphemeSegmenter.segment(text), (part) => part.segment)
+    : Array.from(text);
+
+  const clusters: string[] = [];
+  for (const seg of raw) {
+    const prev = clusters[clusters.length - 1];
+    if (
+      prev !== undefined &&
+      (COMBINING_START_RE.test(seg) ||
+        seg === "\u0E33" ||
+        (seg === "\u0E32" && prev.endsWith("\u0E4D")) ||
+        prev.endsWith("\u200D") ||
+        seg === "\u200D")
+    ) {
+      clusters[clusters.length - 1] = prev + seg;
+    } else {
+      clusters.push(seg);
+    }
+  }
+  return clusters;
+}
+
+function segmentBreakTokens(
+  text: string
+): Array<{ text: string; graphemes: number; isSpace: boolean }> {
+  const raw = thaiWordSegmenter
+    ? Array.from(thaiWordSegmenter.segment(text), (part) => part.segment)
+    : (text.match(/\s+|\S+/g) ?? []);
+
+  const merged: string[] = [];
+  for (const seg of raw) {
+    const isSpace = /^\s+$/.test(seg);
+    const prev = merged[merged.length - 1];
+    const prevIsSpace = prev !== undefined && /^\s+$/.test(prev);
+
+    if (prev !== undefined && !isSpace && !prevIsSpace) {
+      const attachToPrev =
+        COMBINING_START_RE.test(seg) ||
+        seg === "\u0E33" ||
+        (seg === "\u0E32" && prev.endsWith("\u0E4D")) ||
+        NON_LINE_START_TOKEN_RE.test(seg) ||
+        OPENING_PUNCT_END_RE.test(prev) ||
+        THAI_LEADING_VOWEL_END_RE.test(prev);
+
+      if (attachToPrev) {
+        merged[merged.length - 1] = prev + seg;
+        continue;
+      }
+    }
+    merged.push(seg);
+  }
+
+  return merged.map((part) => ({
+    text: part,
+    graphemes: splitGraphemes(part).length,
+    isSpace: /^\s+$/.test(part)
+  }));
+}
+
+function findSafeGraphemeSplit(
+  graphemes: string[],
+  maxCount: number,
+  minCount = 1
+): number {
+  let cut = Math.min(maxCount, graphemes.length);
+  while (
+    cut > minCount &&
+    (THAI_LEADING_VOWEL_END_RE.test(graphemes[cut - 1]) ||
+      (cut < graphemes.length && THAI_NON_LINE_START_CHAR_RE.test(graphemes[cut])))
+  ) {
+    cut--;
+  }
+  return cut;
+}
+
+function truncateLineWithEllipsis(text: string, limit: number): string {
+  const graphemes = splitGraphemes(text);
+  if (graphemes.length <= limit) return text;
+
+  const maxBody = Math.max(1, limit - 1);
+  const tokens = segmentBreakTokens(text);
+  let acc = "";
+  let accCount = 0;
+  let bestWordAcc = "";
+  let bestWordCount = 0;
+
+  for (const token of tokens) {
+    if (accCount + token.graphemes > maxBody) break;
+    acc += token.text;
+    accCount += token.graphemes;
+    if (!token.isSpace) {
+      bestWordAcc = acc.trimEnd();
+      bestWordCount = splitGraphemes(bestWordAcc).length;
+    }
+  }
+
+  if (bestWordAcc && bestWordCount >= Math.floor(maxBody * 0.65)) {
+    const stripped = bestWordAcc.replace(/[เแโใไ]+$/, "");
+    const cleanWord = stripped.length > 0 ? stripped : bestWordAcc;
+    return `${cleanWord}…`;
+  }
+
+  let cut = maxBody;
+  while (cut > 1 && THAI_LEADING_VOWEL_END_RE.test(graphemes[cut - 1])) {
+    cut--;
+  }
+  const body = graphemes.slice(0, cut).join("").trimEnd();
+  return `${body || graphemes[0]}…`;
+}
+
 /**
- * Wrap a lantern message label neatly into at most 2 lines so long Thai messages
- * remain crisp and readable on narrow mobile screens.
+ * Wrap a lantern message label neatly into at most 2 lines at Thai word/grapheme
+ * boundaries so vowels, tone marks, and emojis never split across lines.
  */
 export function wrapLanternLabel(label: string, maxCharsPerLine: number): string[] {
   const clean = label.trim().replace(/\s+/g, " ");
   if (!clean) return [];
   const limit = Math.max(6, Math.floor(maxCharsPerLine));
-  if (clean.length <= limit) return [clean];
+  const allGraphemes = splitGraphemes(clean);
+  if (allGraphemes.length <= limit) return [clean];
 
-  // Try splitting near the limit at a space first
-  let splitIdx = clean.lastIndexOf(" ", limit);
-  if (splitIdx < Math.floor(limit * 0.45)) {
-    // Graceful character break for continuous Thai text without spaces
-    splitIdx = limit;
+  const tokens = segmentBreakTokens(clean);
+  let usedGraphemes = 0;
+  let bestSpaceIdx = -1;
+  let bestSpaceCount = 0;
+  let bestWordIdx = -1;
+  let bestWordCount = 0;
+
+  for (let i = 0; i < tokens.length; i++) {
+    const token = tokens[i];
+    if (token.isSpace) {
+      if (usedGraphemes > 0 && usedGraphemes <= limit) {
+        bestSpaceIdx = i;
+        bestSpaceCount = usedGraphemes;
+      }
+      if (usedGraphemes + token.graphemes > limit) break;
+      usedGraphemes += token.graphemes;
+      continue;
+    }
+    if (usedGraphemes + token.graphemes > limit) break;
+    usedGraphemes += token.graphemes;
+    bestWordIdx = i + 1;
+    bestWordCount = usedGraphemes;
   }
 
-  const line1 = clean.slice(0, splitIdx).trim();
-  const rest = clean.slice(splitIdx).trim();
-  if (!rest) return [line1];
+  let line1 = "";
+  let rest = "";
 
-  if (rest.length <= limit) {
+  const restAfterSpace =
+    bestSpaceIdx > 0
+      ? tokens
+          .slice(bestSpaceIdx + 1)
+          .map((t) => t.text)
+          .join("")
+          .trim()
+      : "";
+
+  if (
+    bestSpaceIdx > 0 &&
+    bestSpaceCount >= Math.floor(limit * 0.55) &&
+    splitGraphemes(restAfterSpace).length <= limit
+  ) {
+    line1 = tokens
+      .slice(0, bestSpaceIdx)
+      .map((t) => t.text)
+      .join("")
+      .trim();
+    rest = restAfterSpace;
+  } else if (bestWordIdx > 0 && bestWordCount >= Math.floor(limit * 0.45)) {
+    line1 = tokens
+      .slice(0, bestWordIdx)
+      .map((t) => t.text)
+      .join("")
+      .trim();
+    rest = tokens
+      .slice(bestWordIdx)
+      .map((t) => t.text)
+      .join("")
+      .trim();
+  } else {
+    const cut = findSafeGraphemeSplit(
+      allGraphemes,
+      limit,
+      Math.max(1, Math.floor(limit * 0.45))
+    );
+    line1 = allGraphemes.slice(0, cut).join("").trim();
+    rest = allGraphemes.slice(cut).join("").trim();
+  }
+
+  if (!rest) return [line1];
+  if (splitGraphemes(rest).length <= limit) {
     return [line1, rest];
   }
-
-  const line2 = `${rest.slice(0, Math.max(1, limit - 1)).trimEnd()}…`;
-  return [line1, line2];
+  return [line1, truncateLineWithEllipsis(rest, limit)];
 }
 
 /**
@@ -296,7 +480,8 @@ export class LanternsEngine {
       if (wl.text) {
         const label = wl.senderName ? `${wl.senderName}: ${wl.text}` : wl.text;
         const lines = wrapLanternLabel(label, isMobile ? 24 : 38);
-        const estWidth = Math.min(this.width - 28, Math.max(84, (lines[0]?.length ?? 6) * 7.2 + 24));
+        const maxLineChars = Math.max(...lines.map((l) => splitGraphemes(l).length), 6);
+        const estWidth = Math.min(this.width - 28, Math.max(84, maxLineChars * 7.2 + 24));
         const pillCenterX = clampPillCenterX(lx, estWidth, this.width, 14);
         const pillTop = ly + 22 * scale - 6;
         const pillBottom = pillTop + (lines.length > 1 ? 42 : 28) + 12;
@@ -654,9 +839,10 @@ export class LanternsEngine {
         ctx.fillStyle = "rgba(255, 244, 214, 0.96)";
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
+        const maxTextW = Math.max(24, bw - padX * 2);
         lines.forEach((line, idx) => {
           const textY = by + padY + lineHeight * (idx + 0.5) + 0.5;
-          ctx.fillText(line, pillCenterX, textY);
+          ctx.fillText(line, pillCenterX, textY, maxTextW);
         });
         ctx.restore();
       }

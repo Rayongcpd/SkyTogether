@@ -11,20 +11,99 @@ import {
 
 describe("Lanterns helpers & interactions", () => {
   it("wraps short and long lantern labels into at most 2 crisp lines", () => {
+    const seg = new Intl.Segmenter("th", { granularity: "grapheme" });
+    const graphemeCount = (s: string) => [...seg.segment(s)].length;
+
     expect(wrapLanternLabel("สวัสดีปีใหม่", 24)).toEqual(["สวัสดีปีใหม่"]);
 
     const wrappedSpaces = wrapLanternLabel("Host: ขอให้มีความสุขมากๆ นะทุกคน", 20);
     expect(wrappedSpaces.length).toBe(2);
-    expect(wrappedSpaces[0].length).toBeLessThanOrEqual(20);
-    expect(wrappedSpaces[1].length).toBeLessThanOrEqual(20);
+    expect(graphemeCount(wrappedSpaces[0])).toBeLessThanOrEqual(20);
+    expect(graphemeCount(wrappedSpaces[1])).toBeLessThanOrEqual(20);
+
+    expect(wrapLanternLabel("Host: ขอให้มีความสุขมากๆ นะทุกคน", 24)).toEqual([
+      "Host: ขอให้มีความสุขมากๆ",
+      "นะทุกคน"
+    ]);
 
     // Continuous Thai string without spaces wraps cleanly and truncates overflow with ellipsis
     const continuous = "กขคงจฉชซฌญฎฏฐฑฒณดตถทธนบปผฝพฟภมยรลวศษสหฬอฮ".repeat(2);
     const wrappedContinuous = wrapLanternLabel(continuous, 20);
     expect(wrappedContinuous.length).toBe(2);
-    expect(wrappedContinuous[0].length).toBe(20);
+    expect(graphemeCount(wrappedContinuous[0])).toBeLessThanOrEqual(20);
     expect(wrappedContinuous[1].endsWith("…")).toBe(true);
-    expect(wrappedContinuous[1].length).toBe(20);
+    expect(graphemeCount(wrappedContinuous[1])).toBeLessThanOrEqual(20);
+  });
+
+  it("never splits Thai combining vowels, tone marks, or leading vowels across lines", () => {
+    const samples = [
+      "ฟ้า: ขอให้มีความสุขตลอดปีนี้และปีหน้า",
+      "สุขสันต์วันปีใหม่ขอให้เป็นปีที่ใจดีกับเธอนะ",
+      "P.Pharan: คิดถึงมากๆเลยนะดูแลตัวเองด้วยนะ",
+      "กําลังคิดถึงอยู่นะกําลังส่งโคมลอยขึ้นฟ้า",
+      "ปี่".repeat(20)
+    ];
+
+    const combiningOrAmStart = /^[\u0E31\u0E34-\u0E3A\u0E47-\u0E4E\u0E33]/;
+    const leadingVowelEnd = /[เแโใไ]$/;
+
+    for (const sample of samples) {
+      for (const limit of [8, 10, 12, 16, 20, 24]) {
+        const lines = wrapLanternLabel(sample, limit);
+        expect(lines.length).toBeGreaterThanOrEqual(1);
+        expect(lines.length).toBeLessThanOrEqual(2);
+        expect(leadingVowelEnd.test(lines[0])).toBe(false);
+        if (lines.length === 2) {
+          expect(combiningOrAmStart.test(lines[1])).toBe(false);
+          if (lines[1].endsWith("…")) {
+            const beforeEllipsis = lines[1].slice(0, -1);
+            expect(leadingVowelEnd.test(beforeEllipsis)).toBe(false);
+          }
+        }
+      }
+    }
+  });
+
+  it("keeps trailing dependent vowels, repeat mark, and sender colon attached", () => {
+    const thaiNonStart = /^[ะาำๅๆฯ:;.,!?]/;
+    const samples = [
+      "มิน: ขอให้มีความสุขมากๆ นะทุกคนตลอดปีนี้เลย",
+      "ฟ้า: รักนะคิดถึงนะเป็นห่วงนะดูแลตัวเองด้วยนะ"
+    ];
+
+    for (const sample of samples) {
+      for (let limit = 6; limit <= 26; limit++) {
+        const lines = wrapLanternLabel(sample, limit);
+        if (lines.length === 2) {
+          expect(thaiNonStart.test(lines[1])).toBe(false);
+        }
+      }
+    }
+  });
+
+  it("counts Thai grapheme clusters instead of raw UTF-16 code units", () => {
+    // 10 grapheme clusters ("ปี่" x 10) despite 30 UTF-16 code units
+    const msg = "ปี่".repeat(10);
+    expect(wrapLanternLabel(msg, 12)).toEqual([msg]);
+
+    // 22 grapheme clusters fit on 2 lines without premature truncation at limit 14
+    const twoLine = "ปี่".repeat(22);
+    const wrapped = wrapLanternLabel(twoLine, 14);
+    expect(wrapped.length).toBe(2);
+    expect(wrapped[1].endsWith("…")).toBe(false);
+    expect(wrapped.join("")).toBe(twoLine);
+  });
+
+  it("never splits emoji surrogate pairs when wrapping or truncating", () => {
+    const msg = "สุขสันต์วันปีใหม่ขอให้ใจดีมากๆนะ 🦈✨💛🎉";
+    const loneSurrogateRe = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+
+    for (const limit of [8, 12, 16, 20, 24]) {
+      const lines = wrapLanternLabel(msg, limit);
+      for (const line of lines) {
+        expect(loneSurrogateRe.test(line)).toBe(false);
+      }
+    }
   });
 
   it("clamps message pill center X inside narrow mobile viewports", () => {
