@@ -1919,6 +1919,7 @@ input:focus-visible {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  padding-right: 18px;
 }
 
 .sky-popup-name {

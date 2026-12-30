@@ -348,10 +348,6 @@ export function createRoomMapController(elements: RoomMapElements): RoomMapContr
         if (!map) return;
         const nextZoom = Math.max(map.getZoom(), 14);
         map.flyTo([loc.lat, loc.lng], nextZoom, { duration: 0.45 });
-        const marker = memberMarkerMap.get(loc.profileId);
-        if (marker) {
-          window.setTimeout(() => marker.openPopup(), 260);
-        }
       });
 
       elements.memberCards.appendChild(card);
@@ -415,10 +411,6 @@ export function createRoomMapController(elements: RoomMapElements): RoomMapContr
       if (!map) return;
       const nextZoom = Math.max(map.getZoom(), 14);
       map.flyTo([entry.lat, entry.lng], nextZoom, { duration: 0.45 });
-      const marker = historyMarkerMap.get(entry.id);
-      if (marker) {
-        window.setTimeout(() => marker.openPopup(), 260);
-      }
     });
   }
 
@@ -584,13 +576,6 @@ export function createRoomMapController(elements: RoomMapElements): RoomMapContr
         fillOpacity: 0.92
       });
       dot.bindPopup(buildHistoryPopupHtml(entry, isSelf));
-      dot.on("popupclose", () => {
-        if (focusedHistoryEntry?.id === entry.id) {
-          focusedHistoryEntry = null;
-          historyDotsLayer?.clearLayers();
-          historyMarkerMap.clear();
-        }
-      });
       dot.addTo(historyDotsLayer!);
       historyMarkerMap.set(entry.id, dot);
     }
