@@ -6,6 +6,11 @@ import type { LocationHistoryEntry, MemberLocation, MemberStatus, RoomState } fr
 export type GpsStatusKind = "idle" | "loading" | "ok" | "error";
 
 export interface RoomMapElements {
+  tabLive: HTMLButtonElement;
+  tabHistory: HTMLButtonElement;
+  historyCount: HTMLElement;
+  panelLive: HTMLElement;
+  panelHistory: HTMLElement;
   canvas: HTMLElement;
   gpsStatus: HTMLElement;
   refreshBtn: HTMLButtonElement;
@@ -124,10 +129,40 @@ export function createRoomMapController(elements: RoomMapElements): RoomMapContr
   let memberMarkersLayer: L.LayerGroup | null = null;
   let hasAutoFitted = false;
   let selectedProfileId: string | null = null;
+  let subView: "live" | "history" = "live";
   let latestState: RoomState | null = null;
   const colorMap = new Map<string, string>();
   const memberMarkerMap = new Map<string, L.Marker>();
   const historyMarkerMap = new Map<string, L.CircleMarker>();
+
+  function setSubView(view: "live" | "history", onLiveReady?: () => void): void {
+    subView = view;
+    const isLive = view === "live";
+    elements.tabLive.classList.toggle("active", isLive);
+    elements.tabLive.setAttribute("aria-selected", String(isLive));
+    elements.tabHistory.classList.toggle("active", !isLive);
+    elements.tabHistory.setAttribute("aria-selected", String(!isLive));
+    elements.panelLive.style.display = isLive ? "flex" : "none";
+    elements.panelHistory.style.display = isLive ? "none" : "flex";
+
+    if (isLive) {
+      ensureMap();
+      if (latestState) {
+        const filtered = selectedProfileId
+          ? latestState.locationHistory.filter((item) => item.profileId === selectedProfileId)
+          : latestState.locationHistory;
+        renderMapLayers(latestState, filtered);
+      }
+      window.requestAnimationFrame(() => {
+        if (!map) return;
+        map.invalidateSize();
+        onLiveReady?.();
+      });
+    }
+  }
+
+  elements.tabLive.addEventListener("click", () => setSubView("live"));
+  elements.tabHistory.addEventListener("click", () => setSubView("history"));
 
   function ensureMap(): L.Map {
     if (map) return map;
@@ -138,10 +173,10 @@ export function createRoomMapController(elements: RoomMapElements): RoomMapContr
       attributionControl: true
     });
 
-    L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", {
-      subdomains: "abcd",
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
       maxZoom: 19,
-      attribution: "&copy; OpenStreetMap &copy; CARTO"
+      className: "sky-osm-tiles",
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>'
     }).addTo(map);
 
     historyLineLayer = L.layerGroup().addTo(map);
@@ -306,14 +341,22 @@ export function createRoomMapController(elements: RoomMapElements): RoomMapContr
       body.appendChild(place);
       row.appendChild(body);
 
+      const chevron = document.createElement("span");
+      chevron.className = "map-history-go";
+      chevron.setAttribute("aria-hidden", "true");
+      chevron.textContent = "›";
+      row.appendChild(chevron);
+
       row.addEventListener("click", () => {
-        if (!map) return;
-        const nextZoom = Math.max(map.getZoom(), 14);
-        map.flyTo([entry.lat, entry.lng], nextZoom, { duration: 0.45 });
-        const marker = historyMarkerMap.get(entry.id);
-        if (marker) {
-          window.setTimeout(() => marker.openPopup(), 260);
-        }
+        setSubView("live", () => {
+          if (!map) return;
+          const nextZoom = Math.max(map.getZoom(), 14);
+          map.flyTo([entry.lat, entry.lng], nextZoom, { duration: 0.45 });
+          const marker = historyMarkerMap.get(entry.id);
+          if (marker) {
+            window.setTimeout(() => marker.openPopup(), 260);
+          }
+        });
       });
 
       elements.historyList.appendChild(row);
@@ -424,6 +467,8 @@ export function createRoomMapController(elements: RoomMapElements): RoomMapContr
 
   function renderAll(state: RoomState): void {
     latestState = state;
+    elements.historyCount.textContent =
+      state.locationHistory.length > 0 ? `(${state.locationHistory.length})` : "";
     const filteredHistory = selectedProfileId
       ? state.locationHistory.filter((item) => item.profileId === selectedProfileId)
       : state.locationHistory;
@@ -437,33 +482,45 @@ export function createRoomMapController(elements: RoomMapElements): RoomMapContr
 
   return {
     show(state) {
-      ensureMap();
-      renderAll(state);
-      window.requestAnimationFrame(() => {
-        if (!map) return;
-        map.invalidateSize();
-        if (!hasAutoFitted && latestState) {
-          const filtered = selectedProfileId
-            ? latestState.locationHistory.filter((item) => item.profileId === selectedProfileId)
-            : latestState.locationHistory;
-          if (latestState.locations.length > 0 || filtered.length > 0) {
-            fitAllInternal(latestState, filtered);
-            hasAutoFitted = true;
+      if (subView === "live") {
+        ensureMap();
+        renderAll(state);
+        window.requestAnimationFrame(() => {
+          if (!map) return;
+          map.invalidateSize();
+          if (!hasAutoFitted && latestState) {
+            const filtered = selectedProfileId
+              ? latestState.locationHistory.filter((item) => item.profileId === selectedProfileId)
+              : latestState.locationHistory;
+            if (latestState.locations.length > 0 || filtered.length > 0) {
+              fitAllInternal(latestState, filtered);
+              hasAutoFitted = true;
+            }
           }
-        }
-      });
+        });
+      } else {
+        renderAll(state);
+      }
     },
     update(state) {
       renderAll(state);
     },
     fitAll() {
       if (!latestState) return;
+      const runFit = () => {
+        if (!latestState) return;
+        const filtered = selectedProfileId
+          ? latestState.locationHistory.filter((item) => item.profileId === selectedProfileId)
+          : latestState.locationHistory;
+        fitAllInternal(latestState, filtered);
+        hasAutoFitted = true;
+      };
+      if (subView !== "live") {
+        setSubView("live", runFit);
+        return;
+      }
       ensureMap();
-      const filtered = selectedProfileId
-        ? latestState.locationHistory.filter((item) => item.profileId === selectedProfileId)
-        : latestState.locationHistory;
-      fitAllInternal(latestState, filtered);
-      hasAutoFitted = true;
+      runFit();
     },
     setGpsStatus(kind, text) {
       elements.gpsStatus.textContent = text;
@@ -476,6 +533,7 @@ export function createRoomMapController(elements: RoomMapElements): RoomMapContr
     reset() {
       hasAutoFitted = false;
       selectedProfileId = null;
+      subView = "live";
       latestState = null;
       colorMap.clear();
       memberMarkerMap.clear();
@@ -483,6 +541,13 @@ export function createRoomMapController(elements: RoomMapElements): RoomMapContr
       historyLineLayer?.clearLayers();
       historyDotsLayer?.clearLayers();
       memberMarkersLayer?.clearLayers();
+      elements.tabLive.classList.add("active");
+      elements.tabLive.setAttribute("aria-selected", "true");
+      elements.tabHistory.classList.remove("active");
+      elements.tabHistory.setAttribute("aria-selected", "false");
+      elements.panelLive.style.display = "flex";
+      elements.panelHistory.style.display = "none";
+      elements.historyCount.textContent = "";
       elements.memberCards.innerHTML = "";
       elements.historyFilters.innerHTML = "";
       elements.historyList.innerHTML = "";
