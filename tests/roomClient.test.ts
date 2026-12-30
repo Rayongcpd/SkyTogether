@@ -83,7 +83,6 @@ function makeCallbacks() {
     onLanternsUpdated: () => {},
     onDestination: () => {},
     onReaction: () => {},
-    onWhisper: () => {},
     onToast: (m) => toasts.push(m)
   };
   return { cb, states, toasts };
@@ -473,7 +472,6 @@ describe("RoomClient reliability", () => {
         onLanternsUpdated: () => {},
         onDestination: () => {},
         onReaction: () => {},
-        onWhisper: () => {},
         onToast: (msg) => toasts.push(msg)
       },
       {
@@ -528,7 +526,6 @@ describe("RoomClient reliability", () => {
         onLanternsUpdated: () => {},
         onDestination: () => {},
         onReaction: () => {},
-        onWhisper: () => {},
         onPinError: (err) => pinErrors.push(err),
         onToast: () => {}
       },

@@ -36,7 +36,6 @@ export interface RoomClientCallbacks {
   onLanternsUpdated: (lanterns: SavedLantern[], initial: boolean, isSpecial: boolean) => void;
   onDestination: (payload: { destinationId: DestinationId; byName: string }) => void;
   onReaction: (payload: { emoji: string; senderName: string; xNorm: number }) => void;
-  onWhisper: (payload: { text: string; senderName: string }) => void;
   onStatusesUpdated?: (payload: {
     statuses: MemberStatus[];
     updatedBy?: { profileId: string; name: string; emoji: string; text: string } | null;
@@ -897,15 +896,6 @@ export class RoomClient {
         });
         break;
       }
-      case "whisper": {
-        const text = String(msg.text ?? "").trim().slice(0, 60);
-        if (!text) return;
-        this.cb.onWhisper({
-          text,
-          senderName: String(msg.senderName ?? "เพื่อน")
-        });
-        break;
-      }
       case "error": {
         if (
           msg.code === "ROOM_NOT_FOUND" ||
@@ -1036,13 +1026,6 @@ export class RoomClient {
           emoji: String(msg.emoji ?? "✨"),
           senderName: String(msg.senderName ?? "เพื่อน"),
           xNorm: Number(msg.xNorm ?? 0.5)
-        });
-      } else if (msg.type === "send_whisper") {
-        const text = String(msg.text ?? "").trim().slice(0, 60);
-        if (!text) return;
-        this.cb.onWhisper({
-          text,
-          senderName: String(msg.senderName ?? "เพื่อน")
         });
       } else if (msg.type === "update_status") {
         const senderId = String(msg.senderId ?? "");
@@ -1500,12 +1483,6 @@ export class RoomClient {
 
   sendReaction(emoji: string, xNorm?: number): void {
     this.emit({ type: "send_reaction", emoji, xNorm: xNorm ?? Math.random() * 0.7 + 0.15 });
-  }
-
-  sendWhisper(text: string): void {
-    const clean = text.trim().slice(0, 60);
-    if (!clean) return;
-    this.emit({ type: "send_whisper", text: clean });
   }
 
   dispose(): void {

@@ -25,7 +25,6 @@ import { SkyRenderer } from "./engine/skyRenderer";
 import { FireworksEngine } from "./engine/fireworksEngine";
 import { SenderActivityTracker } from "./engine/senderActivity";
 import { LanternsEngine } from "./engine/lanternsEngine";
-import { WhisperHistory } from "./engine/whisperHistory";
 import { SharkBuddyEngine } from "./engine/sharkBuddy";
 import { WaterRenderer } from "./engine/waterRenderer";
 import { WebGLEngine } from "./engine/webgl/webglEngine";
@@ -44,9 +43,7 @@ import {
   LANTERN_TINT_LABELS,
   renderLauncherActivity,
   renderSavedLanterns,
-  renderWhisperHistory,
   showToast,
-  spawnWhisperBubble,
   syncDockActiveStates,
   syncProfilePinUI,
   syncRoomUI,
@@ -163,37 +160,6 @@ let selectedShape: FireworkShape = "random";
 let selectedPalette: PaletteId = "mix";
 let selectedLanternTint: LanternTint = "gold";
 let clearLanternsConfirmTimer: number | null = null;
-let clearWhisperHistoryConfirmTimer: number | null = null;
-const whisperHistory = new WhisperHistory();
-
-function resetClearWhisperHistoryConfirm(): void {
-  if (clearWhisperHistoryConfirmTimer !== null) {
-    window.clearTimeout(clearWhisperHistoryConfirmTimer);
-    clearWhisperHistoryConfirmTimer = null;
-  }
-  el.clearWhisperHistoryBtn.classList.remove("confirming");
-  el.clearWhisperHistoryBtn.textContent = "ล้างทั้งหมด";
-}
-
-function handleDeleteWhisperEntry(id: string): void {
-  if (!whisperHistory.remove(id)) return;
-  resetClearWhisperHistoryConfirm();
-  refreshWhisperHistoryUI(false);
-}
-
-function refreshWhisperHistoryUI(scrollToBottom = false): void {
-  renderWhisperHistory(el, whisperHistory.getEntries(), handleDeleteWhisperEntry, {
-    scrollToBottom
-  });
-  el.whisperUnreadDot.classList.toggle("visible", whisperHistory.getUnreadCount() > 0);
-}
-
-function closeWhisperHistoryDrawer(): void {
-  resetClearWhisperHistoryConfirm();
-  el.whisperHistoryDrawer.classList.remove("open");
-  el.whisperHistoryBtn.classList.remove("active");
-  el.whisperHistoryBtn.setAttribute("aria-expanded", "false");
-}
 
 function isCompactMobile(): boolean {
   return (
@@ -209,17 +175,6 @@ function syncLanternComposeUI(): void {
   el.lanternCharCount.classList.toggle("near-limit", len >= 40);
   el.sendLanternBtn.disabled = raw.trim().length === 0;
   el.lanternTintName.textContent = LANTERN_TINT_LABELS[selectedLanternTint];
-}
-
-function syncWhisperComposeUI(): void {
-  const raw = el.whisperInput.value;
-  const len = raw.length;
-  const ready = raw.trim().length > 0;
-  el.whisperCharCount.textContent = `${len}/60`;
-  el.whisperCharCount.style.display = len >= 42 ? "inline" : "none";
-  el.whisperCharCount.classList.toggle("near-limit", len >= 54);
-  el.sendWhisperBtn.disabled = !ready;
-  el.sendWhisperBtn.classList.toggle("ready", ready);
 }
 
 function setLanternSheetTab(tab: "compose" | "saved"): void {
@@ -260,32 +215,6 @@ function setLanternSheetOpen(open: boolean, tab?: "compose" | "saved"): void {
     el.lanternInput.blur();
   }
   updateKeyboardOffset();
-}
-
-function openWhisperForReply(): void {
-  if (!el.whisperBar.classList.contains("open")) {
-    closeAllPopovers();
-    setWhisperBarOpen(true);
-  }
-  el.whisperInput.focus();
-}
-
-function sendWhisperMessage(rawText: string, options?: { keepFocus?: boolean }): void {
-  const text = rawText.trim().slice(0, 60);
-  if (!text) return;
-  const sender = roomClient.getState().code ? getMyName() : "";
-  whisperHistory.record(text, sender || "ฉัน", true, true);
-  refreshWhisperHistoryUI(true);
-  spawnWhisperBubble(el, text, sender || "ฉัน", true, openWhisperForReply);
-  if (roomClient.getState().code) {
-    roomClient.sendWhisper(text);
-  }
-  closeWhisperHistoryDrawer();
-  el.whisperInput.value = "";
-  syncWhisperComposeUI();
-  if (options?.keepFocus) {
-    el.whisperInput.focus();
-  }
 }
 let autoShowActive = false;
 let nextAutoAt = 0;
@@ -382,20 +311,6 @@ function updateKeyboardOffset(): void {
   const isKbOpen = kbOffset > 80 && (vv.scale ?? 1) <= 1.05;
   el.stage.classList.toggle("kb-open", isKbOpen);
   el.stage.style.setProperty("--kb-offset", isKbOpen ? `${kbOffset}px` : "0px");
-}
-
-function setWhisperBarOpen(open: boolean): void {
-  el.whisperBar.classList.toggle("open", open);
-  el.stage.classList.toggle("whisper-open", open);
-  el.whisperBtn.classList.toggle("active", open);
-  if (open) {
-    whisperHistory.markRead();
-    refreshWhisperHistoryUI(false);
-    syncWhisperComposeUI();
-  } else {
-    closeWhisperHistoryDrawer();
-  }
-  updateKeyboardOffset();
 }
 
 const scheduleRebuild = () => {
@@ -698,9 +613,6 @@ const roomClient = new RoomClient(
           el.joinCodeInput.value = "";
         }
         hasShownInitialLanternToast = false;
-        whisperHistory.clear();
-        resetClearWhisperHistoryConfirm();
-        refreshWhisperHistoryUI(false);
         roomMap.reset();
         lastAutoGeoKey = null;
         lastAutoGeoAt = 0;
@@ -887,13 +799,6 @@ const roomClient = new RoomClient(
       sharkBuddy.reactToFinaleComplete();
     }
   },
-  onWhisper: (payload) => {
-    const barOpen = el.whisperBar.classList.contains("open");
-    whisperHistory.record(payload.text, payload.senderName, false, barOpen);
-    refreshWhisperHistoryUI(true);
-    audio.playWhisperChime();
-    spawnWhisperBubble(el, payload.text, payload.senderName, false, openWhisperForReply);
-  },
   onToast: (msg) => showToast(el, msg)
   }
 );
@@ -968,7 +873,6 @@ function closeAllPopovers(): void {
   el.settingsPopover.classList.remove("open");
   el.showStudioPopover.classList.remove("open");
   el.musicPopover.classList.remove("open");
-  setWhisperBarOpen(false);
   el.destPopover.classList.remove("open");
   el.destPickerBtn.classList.remove("open");
   el.fireworkPopover.classList.remove("open");
@@ -1785,73 +1689,6 @@ el.showStudioBtn.addEventListener("click", () => {
 
 el.closeShowStudioBtn.addEventListener("click", () => el.showStudioPopover.classList.remove("open"));
 
-// Ephemeral Whisper bar
-function toggleWhisperBar(): void {
-  const willOpen = !el.whisperBar.classList.contains("open");
-  closeAllPopovers();
-  if (willOpen) {
-    setWhisperBarOpen(true);
-    if (!isCompactMobile()) {
-      el.whisperInput.focus();
-    }
-  }
-}
-
-function handleSendWhisper(): void {
-  sendWhisperMessage(el.whisperInput.value, { keepFocus: !isCompactMobile() });
-}
-
-el.whisperBtn.addEventListener("click", toggleWhisperBar);
-el.closeWhisperBtn.addEventListener("click", () => {
-  setWhisperBarOpen(false);
-  el.whisperInput.blur();
-});
-el.sendWhisperBtn.addEventListener("click", handleSendWhisper);
-el.whisperInput.addEventListener("input", syncWhisperComposeUI);
-el.whisperInput.addEventListener("focus", () => window.setTimeout(updateKeyboardOffset, 120));
-el.whisperInput.addEventListener("blur", () => window.setTimeout(updateKeyboardOffset, 120));
-el.whisperInput.addEventListener("keydown", (e) => {
-  if (e.key === "Enter") handleSendWhisper();
-});
-
-el.whisperQuickChips.querySelectorAll<HTMLButtonElement>(".whisper-chip").forEach((chip) => {
-  chip.addEventListener("click", () => {
-    const text = chip.dataset.whisper || "";
-    if (!text) return;
-    sendWhisperMessage(text, { keepFocus: false });
-  });
-});
-
-el.whisperHistoryBtn.addEventListener("click", () => {
-  const willOpen = !el.whisperHistoryDrawer.classList.contains("open");
-  if (willOpen) {
-    el.whisperHistoryDrawer.classList.add("open");
-    el.whisperHistoryBtn.classList.add("active");
-    el.whisperHistoryBtn.setAttribute("aria-expanded", "true");
-    el.whisperHistoryList.scrollTop = el.whisperHistoryList.scrollHeight;
-  } else {
-    closeWhisperHistoryDrawer();
-  }
-});
-
-el.closeWhisperHistoryBtn.addEventListener("click", closeWhisperHistoryDrawer);
-
-el.clearWhisperHistoryBtn.addEventListener("click", () => {
-  if (!el.clearWhisperHistoryBtn.classList.contains("confirming")) {
-    el.clearWhisperHistoryBtn.classList.add("confirming");
-    el.clearWhisperHistoryBtn.textContent = "ยืนยันล้าง?";
-    if (clearWhisperHistoryConfirmTimer !== null) {
-      window.clearTimeout(clearWhisperHistoryConfirmTimer);
-    }
-    clearWhisperHistoryConfirmTimer = window.setTimeout(resetClearWhisperHistoryConfirm, 3500);
-    return;
-  }
-  resetClearWhisperHistoryConfirm();
-  whisperHistory.clear();
-  refreshWhisperHistoryUI(false);
-  showToast(el, "ล้างประวัติกระซิบแล้ว");
-});
-
 // Music & Beat-Sync Popover
 el.musicBtn.addEventListener("click", () => {
   const willOpen = !el.musicPopover.classList.contains("open");
@@ -1987,7 +1824,6 @@ el.clearLanternsBtn.addEventListener("click", () => {
 });
 
 syncLanternComposeUI();
-syncWhisperComposeUI();
 
 // Settings popover
 el.settingsBtn.addEventListener("click", () => {
@@ -2253,9 +2089,6 @@ window.addEventListener("keydown", (e) => {
       }
       break;
     }
-    case "w":
-      toggleWhisperBar();
-      break;
     case "b": {
       const willOpen = !el.musicPopover.classList.contains("open");
       closeAllPopovers();

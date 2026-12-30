@@ -10,7 +10,7 @@
     #sceneCanvas, #webglCanvas, #overlayCanvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
     #overlayCanvas { pointer-events: none; z-index: 1; }
   </style>
-  <meta name="description" content="ชมพลุสมจริงเหนือ 13 แลนด์มาร์กดังทั่วโลก พร้อมปล่อยโคมข้อความ แชทกระซิบ พลุตามจังหวะเพลง นับถอยหลัง และดูพร้อมเพื่อนแบบเรียลไทม์" />
+  <meta name="description" content="ชมพลุสมจริงเหนือ 13 แลนด์มาร์กดังทั่วโลก พร้อมปล่อยโคมข้อความ พลุตามจังหวะเพลง นับถอยหลัง และดูพร้อมเพื่อนแบบเรียลไทม์" />
   <meta name="theme-color" content="#02050d" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23050d1e'/%3E%3Cg stroke='%23ffc864' stroke-width='3' stroke-linecap='round'%3E%3Cline x1='32' y1='10' x2='32' y2='22'/%3E%3Cline x1='32' y1='42' x2='32' y2='54'/%3E%3Cline x1='10' y1='32' x2='22' y2='32'/%3E%3Cline x1='42' y1='32' x2='54' y2='32'/%3E%3Cline x1='17' y1='17' x2='25' y2='25'/%3E%3Cline x1='39' y1='39' x2='47' y2='47'/%3E%3Cline x1='47' y1='17' x2='39' y2='25'/%3E%3Cline x1='25' y1='39' x2='17' y2='47'/%3E%3C/g%3E%3Ccircle cx='32' cy='32' r='4' fill='%23fff8d6'/%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -55,12 +55,6 @@
             <svg viewBox="0 0 24 24"><path d="M12 2c3.5 0 6 3 6 7 0 3.5-2 6-3 7H9c-1-1-3-3.5-3-7 0-4 2.5-7 6-7z"/><path d="M9 16v2a3 3 0 0 0 6 0v-2"/><path d="M12 10v2"/></svg>
             <span class="btn-label-sm-hide" id="lanternBtnLabel">ปล่อยโคม</span>
             <span class="hud-count-badge" id="lanternCountBadge" style="display:none;">0</span>
-          </button>
-
-          <button type="button" class="hud-btn hud-primary" id="whisperBtn" title="แชทกระซิบแบบลอยจางๆ (W)">
-            <svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
-            <span class="btn-label-sm-hide">กระซิบ</span>
-            <span class="whisper-unread-dot" id="whisperUnreadDot" aria-hidden="true"></span>
           </button>
 
           <button type="button" class="hud-btn icon-only more-menu-btn" id="moreMenuBtn" title="เมนูเพิ่มเติม" aria-label="เมนูเพิ่มเติม" aria-haspopup="menu" aria-expanded="false">
@@ -255,7 +249,6 @@
         <span class="kbd">G</span><span>จุดชุดใหญ่ (Grand Finale)</span>
         <span class="kbd">C</span><span>นับถอยหลังจุดชุดใหญ่</span>
         <span class="kbd">T</span><span>พลุตัวอักษร &amp; ชุดโชว์</span>
-        <span class="kbd">W</span><span>แชทกระซิบแบบลอยจางๆ</span>
         <span class="kbd">B</span><span>เพลง &amp; พลุตามจังหวะ</span>
         <span class="kbd">K</span><span>เปิด/ปิดน้องฉลามดูพลุ</span>
         <span class="kbd">U</span><span>สถานะของฉันและเพื่อน</span>
@@ -306,37 +299,6 @@
       <div class="setting-row">
         <span>ระดับเสียงเพลง</span>
         <input type="range" id="musicVolumeSlider" class="music-slider" min="0" max="100" value="45" aria-label="ระดับเสียงเพลง" />
-      </div>
-    </div>
-
-    <!-- Ephemeral Whisper Stream & Mobile-Friendly Composer -->
-    <div class="whisper-stream" id="whisperStream" aria-live="polite"></div>
-    <div class="whisper-composer" id="whisperBar">
-      <div class="whisper-history-drawer glass" id="whisperHistoryDrawer" aria-label="ข้อความกระซิบล่าสุด">
-        <div class="whisper-history-header">
-          <span class="whisper-history-title" id="whisperHistoryTitle">กระซิบล่าสุด</span>
-          <div class="whisper-history-actions">
-            <button type="button" class="text-link-btn" id="clearWhisperHistoryBtn">ล้างทั้งหมด</button>
-            <button type="button" class="whisper-history-close" id="closeWhisperHistoryBtn" aria-label="ปิดประวัติกระซิบ">×</button>
-          </div>
-        </div>
-        <div class="whisper-history-list" id="whisperHistoryList"></div>
-      </div>
-      <div class="whisper-quick-row">
-        <div class="whisper-quick-chips" id="whisperQuickChips">
-          <button type="button" class="whisper-chip" data-whisper="สวยมาก ✨">สวยมาก ✨</button>
-          <button type="button" class="whisper-chip" data-whisper="คิดถึงนะ 🤍">คิดถึงนะ 🤍</button>
-          <button type="button" class="whisper-chip" data-whisper="ดูลูกนี้สิ 🎆">ดูลูกนี้สิ 🎆</button>
-          <button type="button" class="whisper-chip" data-whisper="ขออีกชุด!">ขออีกชุด!</button>
-          <button type="button" class="whisper-chip" data-whisper="ฝันดีนะ 🌙">ฝันดีนะ 🌙</button>
-        </div>
-        <button type="button" class="whisper-history-btn" id="whisperHistoryBtn" style="display:none;" aria-expanded="false" aria-controls="whisperHistoryDrawer">ล่าสุด</button>
-      </div>
-      <div class="whisper-input-pill glass">
-        <input type="text" id="whisperInput" class="whisper-input" maxlength="60" enterkeyhint="send" autocomplete="off" placeholder="กระซิบข้อความสั้นๆ..." />
-        <span class="char-counter whisper-char-count" id="whisperCharCount" style="display:none;">0/60</span>
-        <button type="button" class="btn-gold whisper-send-btn" id="sendWhisperBtn" disabled>ส่ง</button>
-        <button type="button" class="btn-ghost whisper-close-btn" id="closeWhisperBtn" aria-label="ปิดแชทกระซิบ">×</button>
       </div>
     </div>
 

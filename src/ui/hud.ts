@@ -18,7 +18,6 @@ import {
   formatStatusTimestampTh
 } from "../config/statuses";
 import type { SenderActivityEntry } from "../engine/senderActivity";
-import { computeWhisperDurationMs, type WhisperEntry } from "../engine/whisperHistory";
 
 export const LANTERN_TINT_LABELS: Record<LanternTint, string> = {
   gold: "ทองอุ่น",
@@ -113,21 +112,6 @@ export interface HudElements {
   showStudioBtn: HTMLButtonElement;
   showStudioPopover: HTMLElement;
   closeShowStudioBtn: HTMLButtonElement;
-  whisperBtn: HTMLButtonElement;
-  whisperUnreadDot: HTMLElement;
-  whisperStream: HTMLElement;
-  whisperBar: HTMLElement;
-  whisperQuickChips: HTMLElement;
-  whisperHistoryBtn: HTMLButtonElement;
-  whisperHistoryDrawer: HTMLElement;
-  whisperHistoryTitle: HTMLElement;
-  clearWhisperHistoryBtn: HTMLButtonElement;
-  closeWhisperHistoryBtn: HTMLButtonElement;
-  whisperHistoryList: HTMLElement;
-  whisperInput: HTMLInputElement;
-  whisperCharCount: HTMLElement;
-  sendWhisperBtn: HTMLButtonElement;
-  closeWhisperBtn: HTMLButtonElement;
   musicBtn: HTMLButtonElement;
   musicPopover: HTMLElement;
   closeMusicBtn: HTMLButtonElement;
@@ -302,21 +286,6 @@ export function getHudElements(): HudElements {
     showStudioBtn: byId("showStudioBtn"),
     showStudioPopover: byId("showStudioPopover"),
     closeShowStudioBtn: byId("closeShowStudioBtn"),
-    whisperBtn: byId("whisperBtn"),
-    whisperUnreadDot: byId("whisperUnreadDot"),
-    whisperStream: byId("whisperStream"),
-    whisperBar: byId("whisperBar"),
-    whisperQuickChips: byId("whisperQuickChips"),
-    whisperHistoryBtn: byId("whisperHistoryBtn"),
-    whisperHistoryDrawer: byId("whisperHistoryDrawer"),
-    whisperHistoryTitle: byId("whisperHistoryTitle"),
-    clearWhisperHistoryBtn: byId("clearWhisperHistoryBtn"),
-    closeWhisperHistoryBtn: byId("closeWhisperHistoryBtn"),
-    whisperHistoryList: byId("whisperHistoryList"),
-    whisperInput: byId("whisperInput"),
-    whisperCharCount: byId("whisperCharCount"),
-    sendWhisperBtn: byId("sendWhisperBtn"),
-    closeWhisperBtn: byId("closeWhisperBtn"),
     musicBtn: byId("musicBtn"),
     musicPopover: byId("musicPopover"),
     closeMusicBtn: byId("closeMusicBtn"),
@@ -952,137 +921,6 @@ export function copyText(text: string): void {
     // Ignore
   }
   document.body.removeChild(ta);
-}
-
-function dismissWhisperBubble(bubble: HTMLElement): void {
-  if (bubble.dataset.leaving === "1") return;
-  bubble.dataset.leaving = "1";
-  bubble.classList.add("leaving");
-  window.setTimeout(() => bubble.remove(), 560);
-}
-
-export function spawnWhisperBubble(
-  el: HudElements,
-  text: string,
-  senderName: string,
-  isSelf: boolean,
-  onTap?: () => void
-): void {
-  const clean = text.trim().slice(0, 60);
-  if (!clean) return;
-
-  const bubble = document.createElement("div");
-  bubble.className = isSelf ? "whisper-bubble self" : "whisper-bubble";
-  if (onTap) {
-    bubble.title = "แตะเพื่อตอบกระซิบ";
-    bubble.addEventListener("click", () => onTap());
-  }
-
-  if (senderName) {
-    const sender = document.createElement("span");
-    sender.className = "whisper-sender";
-    sender.textContent = `${senderName}:`;
-    bubble.appendChild(sender);
-  }
-
-  const body = document.createElement("span");
-  body.textContent = clean;
-  bubble.appendChild(body);
-
-  el.whisperStream.appendChild(bubble);
-
-  const maxBubbles = window.innerWidth < 720 ? 4 : 5;
-  const activeBubbles = Array.from(el.whisperStream.children).filter(
-    (node): node is HTMLElement => node instanceof HTMLElement && node.dataset.leaving !== "1"
-  );
-  while (activeBubbles.length > maxBubbles) {
-    const oldest = activeBubbles.shift();
-    if (oldest) dismissWhisperBubble(oldest);
-  }
-
-  const durationMs = computeWhisperDurationMs(clean);
-  window.setTimeout(() => dismissWhisperBubble(bubble), Math.max(1200, durationMs - 550));
-}
-
-function formatWhisperClock(ts: number): string {
-  try {
-    return new Intl.DateTimeFormat("th-TH", {
-      hour: "2-digit",
-      minute: "2-digit",
-      hour12: false
-    }).format(new Date(ts));
-  } catch {
-    return "";
-  }
-}
-
-export function renderWhisperHistory(
-  el: HudElements,
-  entries: readonly WhisperEntry[],
-  onDelete?: (id: string) => void,
-  options?: { scrollToBottom?: boolean }
-): void {
-  const hasEntries = entries.length > 0;
-  el.whisperHistoryBtn.style.display = hasEntries ? "inline-flex" : "none";
-  el.whisperHistoryBtn.textContent = hasEntries ? `ล่าสุด (${entries.length})` : "ล่าสุด";
-  el.whisperHistoryTitle.textContent = `กระซิบล่าสุด (${entries.length})`;
-  el.clearWhisperHistoryBtn.style.display = hasEntries ? "inline-flex" : "none";
-  if (!hasEntries) {
-    el.clearWhisperHistoryBtn.classList.remove("confirming");
-    el.clearWhisperHistoryBtn.textContent = "ล้างทั้งหมด";
-    el.whisperHistoryDrawer.classList.remove("open");
-    el.whisperHistoryBtn.classList.remove("active");
-    el.whisperHistoryBtn.setAttribute("aria-expanded", "false");
-  }
-
-  el.whisperHistoryList.innerHTML = "";
-  entries.forEach((entry) => {
-    const row = document.createElement("div");
-    row.className = entry.isSelf ? "whisper-history-item self" : "whisper-history-item";
-
-    const body = document.createElement("div");
-    body.className = "whisper-history-body";
-
-    const meta = document.createElement("div");
-    meta.className = "whisper-history-meta";
-
-    const sender = document.createElement("span");
-    sender.className = "whisper-history-sender";
-    sender.textContent = entry.senderName || (entry.isSelf ? "ฉัน" : "เพื่อน");
-
-    const time = document.createElement("span");
-    time.className = "whisper-history-time";
-    time.textContent = formatWhisperClock(entry.timestamp);
-
-    meta.appendChild(sender);
-    meta.appendChild(time);
-
-    const text = document.createElement("div");
-    text.className = "whisper-history-text";
-    text.textContent = entry.text;
-
-    body.appendChild(meta);
-    body.appendChild(text);
-
-    const del = document.createElement("button");
-    del.type = "button";
-    del.className = "whisper-history-del";
-    del.title = "ลบข้อความนี้";
-    del.setAttribute("aria-label", "ลบข้อความนี้");
-    del.textContent = "×";
-    del.addEventListener("click", (e) => {
-      e.stopPropagation();
-      onDelete?.(entry.id);
-    });
-
-    row.appendChild(body);
-    row.appendChild(del);
-    el.whisperHistoryList.appendChild(row);
-  });
-
-  if (options?.scrollToBottom && el.whisperHistoryDrawer.classList.contains("open")) {
-    el.whisperHistoryList.scrollTop = el.whisperHistoryList.scrollHeight;
-  }
 }
 
 export function bindLanternTintSelector(onSelect: (tint: LanternTint) => void): void {

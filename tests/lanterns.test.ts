@@ -4,10 +4,6 @@ import {
   LanternsEngine,
   wrapLanternLabel
 } from "../src/engine/lanternsEngine";
-import {
-  computeWhisperDurationMs,
-  WhisperHistory
-} from "../src/engine/whisperHistory";
 
 describe("Lanterns helpers & interactions", () => {
   it("wraps short and long lantern labels into at most 2 crisp lines", () => {
@@ -171,57 +167,5 @@ describe("Lanterns helpers & interactions", () => {
       senderName: "ฟ้า",
       tint: "shark"
     });
-  });
-});
-
-describe("WhisperHistory & duration scaling", () => {
-  it("scales whisper bubble duration smoothly between 5500ms and 8200ms", () => {
-    expect(computeWhisperDurationMs("สวย")).toBe(5500);
-    const medium = computeWhisperDurationMs("สวยมากเลยนะวันนี้ดูพลุด้วยกัน");
-    expect(medium).toBeGreaterThan(5500);
-    expect(medium).toBeLessThan(8200);
-    expect(computeWhisperDurationMs("ก".repeat(100))).toBe(8200);
-  });
-
-  it("caps entries, truncates text to 60 chars, ignores blanks, and tracks unread count", () => {
-    const history = new WhisperHistory(3);
-
-    expect(history.record("   ", "มิน", false, false, 1000)).toBeNull();
-    expect(history.getUnreadCount()).toBe(0);
-
-    // Incoming while bar closed -> unread++
-    const e1 = history.record(` ${"ก".repeat(75)} `, "มิน", false, false, 1001);
-    expect(e1?.text.length).toBe(60);
-    expect(history.getUnreadCount()).toBe(1);
-
-    // Self message while closed -> does not increment unread
-    history.record("สวยมาก", "ฉัน", true, false, 1002);
-    expect(history.getUnreadCount()).toBe(1);
-
-    // Incoming while bar open -> does not increment unread
-    history.record("เห็นด้วยเลย", "ฟ้า", false, true, 1003);
-    expect(history.getUnreadCount()).toBe(1);
-
-    // Adding a 4th evicts the oldest (cap = 3)
-    history.record("ฝันดีนะ", "มิน", false, false, 1004);
-    expect(history.getUnreadCount()).toBe(2);
-    expect(history.getEntries().map((e) => e.text)).toEqual([
-      "สวยมาก",
-      "เห็นด้วยเลย",
-      "ฝันดีนะ"
-    ]);
-
-    history.markRead();
-    expect(history.getUnreadCount()).toBe(0);
-
-    // Removing a single entry works and returns false for unknown ids
-    const middleId = history.getEntries()[1].id;
-    expect(history.remove("non-existent-id")).toBe(false);
-    expect(history.remove(middleId)).toBe(true);
-    expect(history.getEntries().map((e) => e.text)).toEqual(["สวยมาก", "ฝันดีนะ"]);
-
-    history.clear();
-    expect(history.getEntries()).toHaveLength(0);
-    expect(history.getUnreadCount()).toBe(0);
   });
 });

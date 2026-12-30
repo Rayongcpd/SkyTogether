@@ -1892,21 +1892,6 @@ export function createRoomManager(options = {}) {
         );
         break;
       }
-      case "send_whisper": {
-        const text = String(msg.text ?? "").trim().slice(0, 60);
-        if (!text) return;
-        broadcast(
-          room,
-          {
-            type: "whisper",
-            text,
-            senderId: member.id,
-            senderName: member.name
-          },
-          member.id
-        );
-        break;
-      }
       default:
         break;
     }

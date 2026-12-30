@@ -554,24 +554,4 @@ export class AudioEngine {
       osc.stop(now + p.d + 0.04);
     }
   }
-
-  /** Ultra-soft airy chime when a friend's whisper arrives. */
-  playWhisperChime(): void {
-    if (!this.enabled) return;
-    const ac = this.ensureContext();
-    if (!ac || !this.masterGain) return;
-    const now = ac.currentTime;
-
-    const osc = ac.createOscillator();
-    const g = ac.createGain();
-    osc.type = "sine";
-    osc.frequency.setValueAtTime(783.99, now); // G5
-    g.gain.setValueAtTime(0.0001, now);
-    g.gain.linearRampToValueAtTime(0.03, now + 0.015);
-    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.35);
-    osc.connect(g);
-    g.connect(this.masterGain);
-    osc.start(now);
-    osc.stop(now + 0.38);
-  }
 }
