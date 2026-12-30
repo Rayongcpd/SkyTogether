@@ -1580,4 +1580,98 @@ describe("Watch Together room manager", () => {
     expect(geocodedUpsertIdx).toBeGreaterThan(emptyUpsertDoneIdx);
     expect(patchIdx).toBeGreaterThan(insertDoneIdx);
   });
+
+  it("prunes location history older than 6 months on hydrate and throttles store prune calls", async () => {
+    const pruneCalls: Array<{ code: string; olderThanMs: number }> = [];
+    const now = Date.now();
+    const oldTs = now - 190 * 24 * 60 * 60 * 1000;
+    const recentTs = now - 30 * 24 * 60 * 60 * 1000;
+
+    const mockStore = {
+      async loadRoom() {
+        return {
+          destinationId: "rayong",
+          lanterns: [],
+          statuses: [],
+          presence: [],
+          locations: [],
+          locationHistory: [
+            {
+              id: "hist-old",
+              profileId: "pid-1",
+              name: "ฟ้า",
+              lat: 13.7563,
+              lng: 100.5018,
+              accuracy: 20,
+              placeName: "กรุงเทพมหานคร",
+              recordedAt: oldTs
+            },
+            {
+              id: "hist-recent",
+              profileId: "pid-1",
+              name: "ฟ้า",
+              lat: 17.006,
+              lng: 99.826,
+              accuracy: 20,
+              placeName: "จังหวัดสุโขทัย",
+              recordedAt: recentTs
+            }
+          ]
+        };
+      },
+      async saveDestination() {},
+      async insertLantern() {},
+      async upsertLanterns() {},
+      async deleteLantern() {},
+      async clearLanterns() {},
+      async upsertStatus() {},
+      async deleteStatus() {},
+      async upsertPresence() {},
+      async deletePresence() {},
+      async upsertLocation() {},
+      async deleteLocation() {},
+      async insertLocationHistory() {},
+      async updateLocationHistoryPlaceName() {},
+      async deleteLocationHistory() {},
+      async pruneOldLocationHistory(code: string, olderThanMs: number) {
+        pruneCalls.push({ code, olderThanMs });
+      }
+    };
+
+    const manager = createRoomManager({
+      specialRoomCode: "RET6MO",
+      store: mockStore,
+      cleanupGraceMs: 0
+    });
+
+    await new Promise((r) => setTimeout(r, 30));
+
+    expect(manager.getRoom("RET6MO")?.locationHistory.map((e: { id: string }) => e.id)).toEqual([
+      "hist-recent"
+    ]);
+    expect(pruneCalls).toHaveLength(1);
+    expect(pruneCalls[0].code).toBe("RET6MO");
+    const expectedCutoff = now - 180 * 24 * 60 * 60 * 1000;
+    expect(Math.abs(pruneCalls[0].olderThanMs - expectedCutoff)).toBeLessThan(5_000);
+
+    // Subsequent update_location within 24h must not call pruneOldLocationHistory again
+    const user = makeFakeSocket();
+    manager.handleMessage(
+      user,
+      JSON.stringify({
+        type: "join_room",
+        code: "RET6MO",
+        name: "ฟ้า",
+        clientId: "dev-ret",
+        profileKey: "1234"
+      })
+    );
+    await new Promise((r) => setTimeout(r, 15));
+    manager.handleMessage(
+      user,
+      JSON.stringify({ type: "update_location", lat: 12.6814, lng: 101.2816, accuracy: 20 })
+    );
+    await new Promise((r) => setTimeout(r, 15));
+    expect(pruneCalls).toHaveLength(1);
+  });
 });

@@ -10,6 +10,8 @@ const MAX_SAVED_STATUSES = 30;
 const MAX_SAVED_LOCATIONS = 30;
 const MAX_LOCATION_HISTORY_PER_PROFILE = 30;
 const MAX_ROOM_LOCATION_HISTORY = 100;
+const LOCATION_HISTORY_RETENTION_MS = 180 * 24 * 60 * 60 * 1000;
+const HISTORY_PRUNE_INTERVAL_MS = 24 * 60 * 60 * 1000;
 const HISTORY_DEDUP_MIN_MS = 10 * 60 * 1000;
 const HISTORY_DEDUP_MIN_METERS = 150;
 const REUSE_PLACE_NAME_MAX_METERS = 120;
@@ -202,6 +204,9 @@ export function createRoomManager(options = {}) {
   const storagePath = options.storagePath ?? null;
   const store = options.store ?? null;
   const reverseGeocode = options.reverseGeocode ?? null;
+  const locationHistoryRetentionMs =
+    options.locationHistoryRetentionMs ?? LOCATION_HISTORY_RETENTION_MS;
+  const historyPruneIntervalMs = options.historyPruneIntervalMs ?? HISTORY_PRUNE_INTERVAL_MS;
   const syncFromStoreIntervalMs = options.syncFromStoreIntervalMs ?? 0;
   const requirePinForSpecialRoom = Boolean(options.requirePinForSpecialRoom);
   let hydrated = false;
@@ -214,6 +219,7 @@ export function createRoomManager(options = {}) {
   const socketMeta = new WeakMap();
   const activeBackfills = new Set();
   const failedBackfillAt = new Map();
+  const lastHistoryPrunedAt = new Map();
   const BACKFILL_FAIL_COOLDOWN_MS = 5 * 60 * 1000;
   const BACKFILL_MAX_CELLS = 8;
 
@@ -261,7 +267,7 @@ export function createRoomManager(options = {}) {
             .sort((a, b) => b.recordedAt - a.recordedAt)
             .slice(0, MAX_ROOM_LOCATION_HISTORY)
         : [];
-      rooms.set(specialCode, {
+      const specialRoomObj = {
         code: specialCode,
         destinationId: sanitizeDestination(savedRoom.destinationId),
         autoShow: false,
@@ -273,7 +279,9 @@ export function createRoomManager(options = {}) {
         locations,
         locationHistory,
         cleanupTimer: null
-      });
+      };
+      trimRoomLocationHistory(specialRoomObj);
+      rooms.set(specialCode, specialRoomObj);
     } catch {
       // Ignore unreadable persistence file on ephemeral environments
     }
@@ -453,6 +461,7 @@ export function createRoomManager(options = {}) {
           persistState();
           hydrated = true;
           lastHydratedAt = Date.now();
+          maybePruneExpiredLocationHistory(specialCode);
           if (typeof reverseGeocode === "function") {
             const specialRoom = rooms.get(specialCode);
             if (specialRoom) {
@@ -548,11 +557,16 @@ export function createRoomManager(options = {}) {
     }
   }
 
-  function trimRoomLocationHistory(room) {
-    room.locationHistory.sort((a, b) => b.recordedAt - a.recordedAt);
+  function trimRoomLocationHistory(room, now = Date.now()) {
+    const minRecordedAt = locationHistoryRetentionMs > 0 ? now - locationHistoryRetentionMs : 0;
+    const activeEntries =
+      locationHistoryRetentionMs > 0
+        ? room.locationHistory.filter((entry) => entry.recordedAt >= minRecordedAt)
+        : room.locationHistory;
+    activeEntries.sort((a, b) => b.recordedAt - a.recordedAt);
     const perProfileCount = new Map();
     const kept = [];
-    for (const entry of room.locationHistory) {
+    for (const entry of activeEntries) {
       const count = perProfileCount.get(entry.profileId) ?? 0;
       if (count >= MAX_LOCATION_HISTORY_PER_PROFILE) continue;
       perProfileCount.set(entry.profileId, count + 1);
@@ -560,6 +574,15 @@ export function createRoomManager(options = {}) {
       if (kept.length >= MAX_ROOM_LOCATION_HISTORY) break;
     }
     room.locationHistory = kept;
+  }
+
+  function maybePruneExpiredLocationHistory(roomCode, now = Date.now()) {
+    if (!isSpecialCode(roomCode) || locationHistoryRetentionMs <= 0) return;
+    if (typeof store?.pruneOldLocationHistory !== "function") return;
+    const lastPruned = lastHistoryPrunedAt.get(roomCode) ?? 0;
+    if (lastPruned && now - lastPruned < historyPruneIntervalMs) return;
+    lastHistoryPrunedAt.set(roomCode, now);
+    void store.pruneOldLocationHistory(roomCode, now - locationHistoryRetentionMs);
   }
 
   function serializeLocations(room) {
@@ -1465,6 +1488,9 @@ export function createRoomManager(options = {}) {
             initialWrites.push(
               Promise.resolve(store.insertLocationHistory(room.code, historyEntry))
             );
+          }
+          if (historyEntry) {
+            maybePruneExpiredLocationHistory(room.code, now);
           }
         }
 

@@ -476,6 +476,17 @@ describe("Supabase persistence store", () => {
     );
     expect(deleteLocCalls).toHaveLength(2);
 
+    const cutoffMs = Date.parse("2026-07-03T00:00:00.000Z");
+    await store.pruneOldLocationHistory("VIP999", cutoffMs);
+    const pruneCall = calls.find(
+      (c) => c.init.method === "DELETE" && c.url.includes("recorded_at=lt.")
+    );
+    expect(pruneCall?.url).toBe(
+      `https://demo.supabase.co/rest/v1/sky_location_history?room_code=eq.VIP999&recorded_at=lt.${encodeURIComponent("2026-07-03T00:00:00.000Z")}`
+    );
+    expect((pruneCall?.init.headers as Record<string, string>).Prefer).toBe("return=minimal");
+    expect((pruneCall?.init.headers as Record<string, string>)["Content-Type"]).toBeUndefined();
+
     // Missing tables (404) must not break loadRoom
     const missingFetch = vi.fn(async (url: string) => {
       if (url.includes("/sky_rooms?")) {

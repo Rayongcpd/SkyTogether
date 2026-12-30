@@ -440,6 +440,26 @@ export function createSupabaseStore(options = {}) {
       } catch (err) {
         console.warn("Supabase deleteLocationHistory failed:", err instanceof Error ? err.message : err);
       }
+    },
+
+    async pruneOldLocationHistory(roomCode, olderThanMs) {
+      if (!Number.isFinite(olderThanMs)) return;
+      const encodedRoom = encodeURIComponent(roomCode);
+      const cutoffIso = encodeURIComponent(new Date(olderThanMs).toISOString());
+      try {
+        await request(
+          `/sky_location_history?room_code=eq.${encodedRoom}&recorded_at=lt.${cutoffIso}`,
+          {
+            method: "DELETE",
+            headers: { Prefer: "return=minimal" }
+          }
+        );
+      } catch (err) {
+        console.warn(
+          "Supabase pruneOldLocationHistory failed:",
+          err instanceof Error ? err.message : err
+        );
+      }
     }
   };
 }
