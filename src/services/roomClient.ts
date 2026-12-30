@@ -11,6 +11,7 @@ import type {
   SavedLantern
 } from "../types";
 import { generateProfileKey, sanitizeProfileKey } from "../config/statuses";
+import { isLanternTint } from "../config/lanterns";
 
 export interface RoomClientCallbacks {
   onStateChange: (state: RoomState) => void;
@@ -132,7 +133,7 @@ function loadCachedLanterns(code: string): SavedLantern[] {
         typeof item.text === "string" &&
         typeof item.senderName === "string" &&
         typeof item.createdAt === "number" &&
-        ["gold", "rose", "jade", "shark"].includes(item.tint)
+        isLanternTint(item.tint)
     );
   } catch {
     return [];
@@ -876,7 +877,7 @@ export class RoomClient {
         this.cb.onLantern({
           id: typeof msg.id === "string" ? msg.id : undefined,
           text: String(msg.text ?? ""),
-          tint: (["gold", "rose", "jade", "shark"].includes(String(msg.tint)) ? msg.tint : "gold") as LanternTint,
+          tint: (isLanternTint(msg.tint) ? msg.tint : "gold") as LanternTint,
           senderName: String(msg.senderName ?? "เพื่อน"),
           createdAt: Number(msg.createdAt ?? Date.now())
         });
@@ -1018,7 +1019,7 @@ export class RoomClient {
       } else if (msg.type === "lantern") {
         this.cb.onLantern({
           text: String(msg.text ?? ""),
-          tint: (["gold", "rose", "jade", "shark"].includes(String(msg.tint)) ? msg.tint : "gold") as LanternTint,
+          tint: (isLanternTint(msg.tint) ? msg.tint : "gold") as LanternTint,
           senderName: String(msg.senderName ?? "เพื่อน")
         });
       } else if (msg.type === "reaction") {

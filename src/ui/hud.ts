@@ -18,13 +18,9 @@ import {
   formatStatusTimestampTh
 } from "../config/statuses";
 import type { SenderActivityEntry } from "../engine/senderActivity";
+import { isLanternTint, LANTERN_TINT_LABELS } from "../config/lanterns";
 
-export const LANTERN_TINT_LABELS: Record<LanternTint, string> = {
-  gold: "ทองอุ่น",
-  rose: "โรสโกลด์",
-  jade: "หยกมรกต",
-  shark: "น้องฉลาม 🦈"
-};
+export { LANTERN_TINT_LABELS };
 
 export interface HudElements {
   stage: HTMLElement;
@@ -104,7 +100,6 @@ export interface HudElements {
   closeLanternBtn: HTMLButtonElement;
   lanternInput: HTMLInputElement;
   sendLanternBtn: HTMLButtonElement;
-  quickWishChips: HTMLElement;
   savedLanternsSection: HTMLElement;
   savedLanternsTitle: HTMLElement;
   savedLanternsList: HTMLElement;
@@ -278,7 +273,6 @@ export function getHudElements(): HudElements {
     closeLanternBtn: byId("closeLanternBtn"),
     lanternInput: byId("lanternInput"),
     sendLanternBtn: byId("sendLanternBtn"),
-    quickWishChips: byId("quickWishChips"),
     savedLanternsSection: byId("savedLanternsSection"),
     savedLanternsTitle: byId("savedLanternsTitle"),
     savedLanternsList: byId("savedLanternsList"),
@@ -924,12 +918,17 @@ export function copyText(text: string): void {
 }
 
 export function bindLanternTintSelector(onSelect: (tint: LanternTint) => void): void {
-  const dots = document.querySelectorAll<HTMLButtonElement>(".tint-dot");
-  dots.forEach((dot) => {
-    dot.addEventListener("click", () => {
-      dots.forEach((d) => d.classList.remove("active"));
-      dot.classList.add("active");
-      const tint = (dot.dataset.tint as LanternTint) || "gold";
+  const buttons = document.querySelectorAll<HTMLButtonElement>(".lantern-style-btn");
+  buttons.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      buttons.forEach((b) => {
+        b.classList.remove("active");
+        b.setAttribute("aria-pressed", "false");
+      });
+      btn.classList.add("active");
+      btn.setAttribute("aria-pressed", "true");
+      const raw = btn.dataset.tint;
+      const tint: LanternTint = isLanternTint(raw) ? raw : "gold";
       onSelect(tint);
     });
   });

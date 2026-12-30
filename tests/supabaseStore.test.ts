@@ -103,6 +103,39 @@ describe("Supabase persistence store", () => {
     const sharkLoaded = await sharkStore.loadRoom("VIP999", 30);
     expect(sharkLoaded.lanterns[0].tint).toBe("shark");
 
+    // Preserves new lantern designs (lotus, heart, star, moon) and falls back unknown tints to gold
+    const multiTintFetch = vi.fn(async (url: string) => {
+      if (url.includes("/sky_rooms?")) {
+        return new Response(JSON.stringify([{ destination_id: "chiangmai" }]), { status: 200 });
+      }
+      if (url.includes("/sky_lanterns?")) {
+        return new Response(
+          JSON.stringify([
+            { id: "id-unknown", text: "u", tint: "invalid", sender_name: "A", created_at: "2026-12-22T16:05:00.000Z" },
+            { id: "id-moon", text: "m", tint: "moon", sender_name: "A", created_at: "2026-12-22T16:04:00.000Z" },
+            { id: "id-star", text: "s", tint: "star", sender_name: "A", created_at: "2026-12-22T16:03:00.000Z" },
+            { id: "id-heart", text: "h", tint: "heart", sender_name: "A", created_at: "2026-12-22T16:02:00.000Z" },
+            { id: "id-lotus", text: "l", tint: "lotus", sender_name: "A", created_at: "2026-12-22T16:01:00.000Z" }
+          ]),
+          { status: 200 }
+        );
+      }
+      return new Response(null, { status: 204 });
+    });
+    const multiTintStore = createSupabaseStore({
+      url: "https://demo.supabase.co",
+      key: "sb_secret_demo",
+      fetchImpl: multiTintFetch
+    });
+    const multiLoaded = await multiTintStore.loadRoom("VIP999", 30);
+    expect(multiLoaded.lanterns.map((l: { tint: string }) => l.tint)).toEqual([
+      "lotus",
+      "heart",
+      "star",
+      "moon",
+      "gold"
+    ]);
+
     await store.insertLantern("VIP999", {
       id: "33333333-3333-3333-3333-333333333333",
       text: "hello",

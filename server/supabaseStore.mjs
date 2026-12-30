@@ -4,6 +4,8 @@ function isValidCoord(val, min, max) {
   return Number.isFinite(n) && n >= min && n <= max;
 }
 
+const VALID_TINTS = new Set(["gold", "rose", "jade", "lotus", "heart", "star", "moon", "shark"]);
+
 /**
  * Lightweight Supabase PostgREST persistence adapter using native Node fetch (zero dependencies).
  * Supports both modern `sb_secret_...` API keys and legacy JWT `service_role` keys.
@@ -71,7 +73,7 @@ export function createSupabaseStore(options = {}) {
               .map((row) => ({
                 id: String(row.id ?? ""),
                 text: String(row.text ?? ""),
-                tint: ["gold", "rose", "jade", "shark"].includes(row.tint) ? row.tint : "gold",
+                tint: VALID_TINTS.has(row.tint) ? row.tint : "gold",
                 senderName: String(row.sender_name ?? "เพื่อน"),
                 createdAt: row.created_at ? Date.parse(row.created_at) || Date.now() : Date.now()
               }))

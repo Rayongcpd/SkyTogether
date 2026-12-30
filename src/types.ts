@@ -44,7 +44,15 @@ export type QualityLevel = "low" | "medium" | "high";
 
 export type AmbientSoundKind = "ocean" | "lake" | "harbor" | "river";
 
-export type LanternTint = "gold" | "rose" | "jade" | "shark";
+export type LanternTint =
+  | "gold"
+  | "rose"
+  | "jade"
+  | "lotus"
+  | "heart"
+  | "star"
+  | "moon"
+  | "shark";
 
 export interface SavedLantern {
   id: string;

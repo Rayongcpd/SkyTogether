@@ -4,6 +4,11 @@ import {
   LanternsEngine,
   wrapLanternLabel
 } from "../src/engine/lanternsEngine";
+import {
+  isLanternTint,
+  LANTERN_TINT_LABELS,
+  VALID_LANTERN_TINTS
+} from "../src/config/lanterns";
 
 describe("Lanterns helpers & interactions", () => {
   it("wraps short and long lantern labels into at most 2 crisp lines", () => {
@@ -167,5 +172,48 @@ describe("Lanterns helpers & interactions", () => {
       senderName: "ฟ้า",
       tint: "shark"
     });
+  });
+
+  it("supports all 8 lantern styles for spawning, water lights, and tap interaction", () => {
+    expect(VALID_LANTERN_TINTS).toEqual([
+      "gold",
+      "rose",
+      "jade",
+      "lotus",
+      "heart",
+      "star",
+      "moon",
+      "shark"
+    ]);
+    expect(isLanternTint("lotus")).toBe(true);
+    expect(isLanternTint("heart")).toBe(true);
+    expect(isLanternTint("star")).toBe(true);
+    expect(isLanternTint("moon")).toBe(true);
+    expect(isLanternTint("unknown")).toBe(false);
+
+    for (const tint of VALID_LANTERN_TINTS) {
+      expect(LANTERN_TINT_LABELS[tint]).toBeTruthy();
+
+      const engine = new LanternsEngine();
+      engine.init(400, 500);
+      engine.spawnWish(`โคม ${tint}`, "มิน", tint, {
+        id: `style-${tint}`,
+        persistent: true,
+        xNorm: 0.5,
+        startY: 260
+      });
+
+      const lights = engine.getWaterLights(0);
+      expect(lights).toHaveLength(1);
+      expect(lights[0].rgb).toMatch(/^\d+,\s*\d+,\s*\d+$/);
+
+      const hit = engine.handleTap(lights[0].x, 260, 0);
+      expect(hit).toEqual({
+        id: `style-${tint}`,
+        text: `โคม ${tint}`,
+        senderName: "มิน",
+        tint
+      });
+    }
   });
 });

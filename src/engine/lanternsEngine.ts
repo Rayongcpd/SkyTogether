@@ -293,6 +293,34 @@ const TINT_STYLES: Record<LanternTint, { outer: string; paperTop: string; paperB
     border: "rgba(128, 246, 206, 0.46)",
     glowRgb: "86, 238, 186"
   },
+  lotus: {
+    outer: "rgba(255, 162, 188, 0.26)",
+    paperTop: "#f392b4",
+    paperBot: "#fff0f4",
+    border: "rgba(255, 200, 218, 0.48)",
+    glowRgb: "255, 174, 198"
+  },
+  heart: {
+    outer: "rgba(255, 92, 138, 0.28)",
+    paperTop: "#ff4f82",
+    paperBot: "#ffe0ea",
+    border: "rgba(255, 154, 186, 0.52)",
+    glowRgb: "255, 108, 152"
+  },
+  star: {
+    outer: "rgba(255, 214, 88, 0.28)",
+    paperTop: "#f7b733",
+    paperBot: "#fff7c8",
+    border: "rgba(255, 232, 148, 0.54)",
+    glowRgb: "255, 218, 102"
+  },
+  moon: {
+    outer: "rgba(156, 178, 255, 0.26)",
+    paperTop: "#8aa4f5",
+    paperBot: "#eef3ff",
+    border: "rgba(196, 212, 255, 0.52)",
+    glowRgb: "168, 192, 255"
+  },
   shark: {
     outer: "rgba(116, 188, 255, 0.28)",
     paperTop: "#6f93bf",
@@ -647,159 +675,30 @@ export class LanternsEngine {
       ctx.arc(0, 2, haloRadius, 0, Math.PI * 2);
       ctx.fill();
 
-      // Rice-paper Yi Peng curved body (or adorable glowing shark lantern)
+      // Rice-paper lantern body (Yi Peng, Lotus, Heart, Star, Moon, or Shark)
       const swayRot = Math.cos(timeSec * 0.72 + wl.phase) * 0.08;
       ctx.save();
       ctx.rotate(swayRot);
 
-      if (wl.tint === "shark") {
-        // Dorsal fin with espresso outline
-        ctx.fillStyle = "#a6bedc";
-        ctx.strokeStyle = "#3b2a26";
-        ctx.lineWidth = 1.4;
-        ctx.beginPath();
-        ctx.moveTo(6, -10);
-        ctx.quadraticCurveTo(17, -21, 18, -8);
-        ctx.quadraticCurveTo(16, -2, 11, 2);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-
-        // Tiny stubby side flippers (separate paths to prevent connecting fill lines)
-        ctx.beginPath();
-        ctx.ellipse(-13, 3, 5, 3, -0.45, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.ellipse(13, 3, 5, 3, 0.45, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-
-        // Chubby pastel blue-grey glowing lantern body
-        const sharkGrad = ctx.createLinearGradient(0, -16, 0, 12);
-        sharkGrad.addColorStop(0.0, "#a6bedc");
-        sharkGrad.addColorStop(0.58, "#f0f6ff");
-        sharkGrad.addColorStop(1.0, "#ffffff");
-        ctx.fillStyle = sharkGrad;
-        ctx.beginPath();
-        ctx.moveTo(0, -16);
-        ctx.bezierCurveTo(12, -16, 15, -4, 13, 8);
-        ctx.bezierCurveTo(12, 13, 6, 14, 0, 14);
-        ctx.bezierCurveTo(-6, 14, -12, 13, -13, 8);
-        ctx.bezierCurveTo(-15, -4, -12, -16, 0, -16);
-        ctx.closePath();
-        ctx.fill();
-        ctx.strokeStyle = "#3b2a26";
-        ctx.lineWidth = 1.4;
-        ctx.stroke();
-
-        // Soft glowing belly core
-        ctx.fillStyle = `rgba(255, 255, 255, ${(0.76 * flick).toFixed(3)})`;
-        ctx.beginPath();
-        ctx.ellipse(0, 7, 7.2, 5.2, 0, 0, Math.PI * 2);
-        ctx.fill();
-
-        // Tiny dot eyes + snout dots (separate beginPath per dot)
-        ctx.fillStyle = "#3b2420";
-        for (const [dx, dy, r] of [
-          [-6.2, -7.5, 1.25],
-          [6.2, -7.5, 1.25],
-          [-1.5, -11.5, 0.7],
-          [1.5, -11.5, 0.7]
-        ]) {
-          ctx.beginPath();
-          ctx.arc(dx, dy, r, 0, Math.PI * 2);
-          ctx.fill();
-        }
-
-        // Clean wide-open mouth with short neat white zigzag teeth
-        ctx.save();
-        const traceMouth = () => {
-          ctx.beginPath();
-          ctx.moveTo(-6, -0.5);
-          ctx.bezierCurveTo(-6, -6.5, 6, -6.5, 6, -0.5);
-          ctx.bezierCurveTo(6, 5.2, -6, 5.2, -6, -0.5);
-          ctx.closePath();
-        };
-        traceMouth();
-        ctx.fillStyle = "#cf5c6e";
-        ctx.fill();
-        ctx.save();
-        traceMouth();
-        ctx.clip();
-        // Tiny soft pink tongue highlight
-        ctx.fillStyle = "#ff99ac";
-        ctx.beginPath();
-        ctx.ellipse(0, 3.0, 4.2, 2.6, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = "#ffffff";
-        // Short neat upper teeth
-        ctx.beginPath();
-        ctx.moveTo(-6, -7);
-        ctx.lineTo(-4.8, -5.0);
-        ctx.lineTo(-3.2, -2.6);
-        ctx.lineTo(-1.6, -4.6);
-        ctx.lineTo(0, -2.4);
-        ctx.lineTo(1.6, -4.6);
-        ctx.lineTo(3.2, -2.6);
-        ctx.lineTo(4.8, -5.0);
-        ctx.lineTo(6, -7);
-        ctx.closePath();
-        ctx.fill();
-        // Short neat lower teeth
-        ctx.beginPath();
-        ctx.moveTo(-6, 6);
-        ctx.lineTo(-4.2, 4.4);
-        ctx.lineTo(-2.4, 2.5);
-        ctx.lineTo(0, 4.2);
-        ctx.lineTo(2.4, 2.5);
-        ctx.lineTo(4.2, 4.4);
-        ctx.lineTo(6, 6);
-        ctx.closePath();
-        ctx.fill();
-        ctx.restore();
-        ctx.strokeStyle = "#3b2420";
-        ctx.lineWidth = 1.2;
-        traceMouth();
-        ctx.stroke();
-        ctx.restore();
-      } else {
-        const bodyGrad = ctx.createLinearGradient(0, -16, 0, 12);
-        bodyGrad.addColorStop(0.0, style.paperTop);
-        bodyGrad.addColorStop(0.62, style.paperBot);
-        bodyGrad.addColorStop(1.0, "#fffef6");
-
-        ctx.fillStyle = bodyGrad;
-        ctx.beginPath();
-        ctx.moveTo(-7, -14);
-        ctx.quadraticCurveTo(0, -19, 7, -14);
-        ctx.bezierCurveTo(13, -7, 12, 3, 7, 11);
-        ctx.lineTo(-7, 11);
-        ctx.bezierCurveTo(-12, 3, -13, -7, -7, -14);
-        ctx.closePath();
-        ctx.fill();
-
-        // Subtle paper vertical ribs
-        ctx.strokeStyle = "rgba(180, 96, 22, 0.22)";
-        ctx.lineWidth = 0.8;
-        ctx.beginPath();
-        ctx.moveTo(-3.5, -15);
-        ctx.quadraticCurveTo(-5, -2, -3.5, 11);
-        ctx.moveTo(3.5, -15);
-        ctx.quadraticCurveTo(5, -2, 3.5, 11);
-        ctx.stroke();
-
-        // Bamboo bottom rim & glowing candle core
-        ctx.strokeStyle = "rgba(64, 34, 14, 0.75)";
-        ctx.lineWidth = 1.4;
-        ctx.beginPath();
-        ctx.ellipse(0, 11, 7, 2.2, 0, 0, Math.PI * 2);
-        ctx.stroke();
-
-        ctx.fillStyle = "#ffffff";
-        ctx.beginPath();
-        ctx.arc(0, 6.5, 2.8 * flick, 0, Math.PI * 2);
-        ctx.fill();
+      switch (wl.tint) {
+        case "shark":
+          this.drawSharkBody(ctx, flick);
+          break;
+        case "lotus":
+          this.drawLotusBody(ctx, style, flick);
+          break;
+        case "heart":
+          this.drawHeartBody(ctx, style, flick);
+          break;
+        case "star":
+          this.drawStarBody(ctx, style, flick);
+          break;
+        case "moon":
+          this.drawMoonBody(ctx, style, flick, timeSec + wl.phase);
+          break;
+        default:
+          this.drawYiPengBody(ctx, style, flick);
+          break;
       }
 
       ctx.restore();
@@ -847,5 +746,419 @@ export class LanternsEngine {
         ctx.restore();
       }
     }
+  }
+
+  private drawYiPengBody(
+    ctx: CanvasRenderingContext2D,
+    style: { paperTop: string; paperBot: string },
+    flick: number
+  ): void {
+    const bodyGrad = ctx.createLinearGradient(0, -16, 0, 12);
+    bodyGrad.addColorStop(0.0, style.paperTop);
+    bodyGrad.addColorStop(0.62, style.paperBot);
+    bodyGrad.addColorStop(1.0, "#fffef6");
+
+    ctx.fillStyle = bodyGrad;
+    ctx.beginPath();
+    ctx.moveTo(-7, -14);
+    ctx.quadraticCurveTo(0, -19, 7, -14);
+    ctx.bezierCurveTo(13, -7, 12, 3, 7, 11);
+    ctx.lineTo(-7, 11);
+    ctx.bezierCurveTo(-12, 3, -13, -7, -7, -14);
+    ctx.closePath();
+    ctx.fill();
+
+    // Subtle paper vertical ribs
+    ctx.strokeStyle = "rgba(180, 96, 22, 0.22)";
+    ctx.lineWidth = 0.8;
+    ctx.beginPath();
+    ctx.moveTo(-3.5, -15);
+    ctx.quadraticCurveTo(-5, -2, -3.5, 11);
+    ctx.moveTo(3.5, -15);
+    ctx.quadraticCurveTo(5, -2, 3.5, 11);
+    ctx.stroke();
+
+    // Bamboo bottom rim & glowing candle core
+    ctx.strokeStyle = "rgba(64, 34, 14, 0.75)";
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.ellipse(0, 11, 7, 2.2, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.fillStyle = "#ffffff";
+    ctx.beginPath();
+    ctx.arc(0, 6.5, 2.8 * flick, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  private drawLotusBody(
+    ctx: CanvasRenderingContext2D,
+    style: { paperTop: string; paperBot: string },
+    flick: number
+  ): void {
+    // Soft emerald-gold calyx base
+    ctx.fillStyle = "#488f76";
+    ctx.beginPath();
+    ctx.ellipse(0, 10.5, 9.5, 2.8, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "rgba(255, 232, 168, 0.45)";
+    ctx.lineWidth = 0.8;
+    ctx.stroke();
+
+    // Back outer petals (3 petals)
+    const backGrad = ctx.createLinearGradient(0, -14, 0, 10);
+    backGrad.addColorStop(0.0, "#e26e98");
+    backGrad.addColorStop(1.0, "#ffdce8");
+    ctx.fillStyle = backGrad;
+    ctx.strokeStyle = "rgba(182, 72, 112, 0.32)";
+    ctx.lineWidth = 0.8;
+    for (const [tipX, tipY, spread] of [
+      [-14.5, -2.5, -0.58],
+      [14.5, -2.5, 0.58],
+      [0, -15.5, 0]
+    ]) {
+      ctx.save();
+      ctx.rotate(spread * 0.25);
+      ctx.beginPath();
+      if (tipX === 0) {
+        ctx.moveTo(0, 10);
+        ctx.bezierCurveTo(-9, 3, -7, -10, 0, tipY);
+        ctx.bezierCurveTo(7, -10, 9, 3, 0, 10);
+      } else {
+        const dir = tipX < 0 ? -1 : 1;
+        ctx.moveTo(dir * 2, 10);
+        ctx.bezierCurveTo(dir * 12, 9, dir * 16, 2, tipX, tipY);
+        ctx.bezierCurveTo(dir * 10, -4, dir * 4, 2, dir * 2, 10);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Mid side petals (2 fuller petals)
+    const midGrad = ctx.createLinearGradient(0, -10, 0, 11);
+    midGrad.addColorStop(0.0, style.paperTop);
+    midGrad.addColorStop(0.65, style.paperBot);
+    midGrad.addColorStop(1.0, "#fffdf8");
+    ctx.fillStyle = midGrad;
+    ctx.strokeStyle = "rgba(196, 84, 126, 0.34)";
+    ctx.lineWidth = 0.85;
+    for (const dir of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(0, 11);
+      ctx.bezierCurveTo(dir * 9, 10, dir * 13.5, 1, dir * 9.5, -8.5);
+      ctx.bezierCurveTo(dir * 4.5, -5.5, dir * 1.5, 2, 0, 11);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // Front center glowing petal
+    const frontGrad = ctx.createLinearGradient(0, -11, 0, 11);
+    frontGrad.addColorStop(0.0, "#ffaac8");
+    frontGrad.addColorStop(0.55, "#fff4f8");
+    frontGrad.addColorStop(1.0, "#fff9dc");
+    ctx.fillStyle = frontGrad;
+    ctx.strokeStyle = "rgba(214, 104, 144, 0.40)";
+    ctx.lineWidth = 0.9;
+    ctx.beginPath();
+    ctx.moveTo(0, 11);
+    ctx.bezierCurveTo(-8.5, 6, -6.5, -7, 0, -12);
+    ctx.bezierCurveTo(6.5, -7, 8.5, 6, 0, 11);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Warm golden candle heart
+    const heartGlow = ctx.createRadialGradient(0, 4.5, 0.5, 0, 4.5, 7 * flick);
+    heartGlow.addColorStop(0.0, "#ffffff");
+    heartGlow.addColorStop(0.45, "rgba(255, 224, 130, 0.92)");
+    heartGlow.addColorStop(1.0, "rgba(255, 168, 86, 0)");
+    ctx.fillStyle = heartGlow;
+    ctx.beginPath();
+    ctx.arc(0, 4.5, 7 * flick, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  private drawHeartBody(
+    ctx: CanvasRenderingContext2D,
+    style: { paperTop: string; paperBot: string },
+    flick: number
+  ): void {
+    const heartGrad = ctx.createLinearGradient(0, -15, 0, 12);
+    heartGrad.addColorStop(0.0, style.paperTop);
+    heartGrad.addColorStop(0.62, style.paperBot);
+    heartGrad.addColorStop(1.0, "#fffaf5");
+
+    ctx.fillStyle = heartGrad;
+    ctx.strokeStyle = "rgba(182, 46, 92, 0.42)";
+    ctx.lineWidth = 1.05;
+    ctx.beginPath();
+    ctx.moveTo(0, 11.5);
+    ctx.bezierCurveTo(-4, 8, -14.5, 1.5, -14.5, -6.2);
+    ctx.bezierCurveTo(-14.5, -13.5, -6, -16.2, 0, -9.2);
+    ctx.bezierCurveTo(6, -16.2, 14.5, -13.5, 14.5, -6.2);
+    ctx.bezierCurveTo(14.5, 1.5, 4, 8, 0, 11.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Delicate inner paper ribs
+    ctx.strokeStyle = "rgba(204, 62, 110, 0.22)";
+    ctx.lineWidth = 0.8;
+    ctx.beginPath();
+    ctx.moveTo(0, -9);
+    ctx.lineTo(0, 10.5);
+    ctx.moveTo(-6, -11.5);
+    ctx.quadraticCurveTo(-8.5, -1.5, -1.5, 9.5);
+    ctx.moveTo(6, -11.5);
+    ctx.quadraticCurveTo(8.5, -1.5, 1.5, 9.5);
+    ctx.stroke();
+
+    // Tiny warm bottom bamboo rim
+    ctx.strokeStyle = "rgba(92, 34, 48, 0.65)";
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.ellipse(0, 11.5, 3.6, 1.4, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Glowing candle core
+    ctx.fillStyle = `rgba(255, 255, 255, ${(0.92 * flick).toFixed(3)})`;
+    ctx.beginPath();
+    ctx.arc(0, 1.5, 3.1 * flick, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  private drawStarBody(
+    ctx: CanvasRenderingContext2D,
+    style: { paperTop: string; paperBot: string },
+    flick: number
+  ): void {
+    const outerR = 15.8;
+    const innerR = 6.8;
+    const pts: Array<{ x: number; y: number }> = [];
+    for (let i = 0; i < 10; i++) {
+      const r = i % 2 === 0 ? outerR : innerR;
+      const a = -Math.PI / 2 + (i * Math.PI) / 5;
+      pts.push({ x: Math.cos(a) * r, y: Math.sin(a) * r - 1 });
+    }
+
+    const starGrad = ctx.createRadialGradient(0, -1, 1.5, 0, -1, outerR);
+    starGrad.addColorStop(0.0, "#ffffff");
+    starGrad.addColorStop(0.35, style.paperBot);
+    starGrad.addColorStop(1.0, style.paperTop);
+
+    ctx.fillStyle = starGrad;
+    ctx.strokeStyle = "rgba(182, 112, 16, 0.48)";
+    ctx.lineWidth = 1.0;
+    ctx.lineJoin = "round";
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x, pts[0].y);
+    for (let i = 1; i < pts.length; i++) {
+      ctx.lineTo(pts[i].x, pts[i].y);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Traditional Thai star-lantern crease ribs from center to vertices
+    ctx.strokeStyle = "rgba(188, 118, 22, 0.28)";
+    ctx.lineWidth = 0.75;
+    ctx.beginPath();
+    for (let i = 0; i < pts.length; i += 2) {
+      ctx.moveTo(0, -1);
+      ctx.lineTo(pts[i].x, pts[i].y);
+    }
+    ctx.stroke();
+
+    // Tiny golden tassel at bottom valley
+    ctx.strokeStyle = "rgba(255, 214, 118, 0.72)";
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(0, 6);
+    ctx.lineTo(0, 13.5);
+    ctx.stroke();
+    ctx.fillStyle = "#ffc864";
+    ctx.beginPath();
+    ctx.arc(0, 13.5, 1.4, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Bright pulsing flame core
+    ctx.fillStyle = `rgba(255, 255, 255, ${(0.95 * flick).toFixed(3)})`;
+    ctx.beginPath();
+    ctx.arc(0, -1, 3.0 * flick, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  private drawMoonBody(
+    ctx: CanvasRenderingContext2D,
+    style: { paperTop: string; paperBot: string },
+    flick: number,
+    phaseTime: number
+  ): void {
+    const moonGrad = ctx.createLinearGradient(-12, -15, 11, 13);
+    moonGrad.addColorStop(0.0, "#fffdf2");
+    moonGrad.addColorStop(0.52, style.paperBot);
+    moonGrad.addColorStop(1.0, style.paperTop);
+
+    ctx.fillStyle = moonGrad;
+    ctx.strokeStyle = "rgba(116, 138, 222, 0.48)";
+    ctx.lineWidth = 1.0;
+    ctx.beginPath();
+    ctx.moveTo(5.5, -14.5);
+    ctx.bezierCurveTo(-11.5, -13.5, -16, 5.5, -1.5, 12.2);
+    ctx.bezierCurveTo(4.2, 14.8, 10.5, 12.8, 12.6, 8.2);
+    ctx.bezierCurveTo(5.2, 10.2, -3.5, 4.8, -3.2, -3.2);
+    ctx.bezierCurveTo(-3.0, -9.2, 0.8, -13.0, 5.5, -14.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Soft moonlit glow core
+    ctx.fillStyle = `rgba(255, 255, 255, ${(0.78 * flick).toFixed(3)})`;
+    ctx.beginPath();
+    ctx.arc(-6.2, -1.5, 2.7 * flick, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Hairline thread & tiny twinkling golden 4-point star suspended from upper horn
+    const starSway = Math.sin(phaseTime * 2.2) * 1.1;
+    const sx = 6.8 + starSway;
+    const sy = -1.2;
+    ctx.strokeStyle = "rgba(220, 232, 255, 0.56)";
+    ctx.lineWidth = 0.7;
+    ctx.beginPath();
+    ctx.moveTo(5.4, -13.8);
+    ctx.lineTo(sx, sy - 2.6);
+    ctx.stroke();
+
+    const starTwinkle = 0.76 + 0.24 * Math.sin(phaseTime * 5.2);
+    ctx.fillStyle = `rgba(255, 236, 152, ${starTwinkle.toFixed(3)})`;
+    ctx.beginPath();
+    const rOut = 3.4 * starTwinkle;
+    const rIn = 1.15;
+    for (let i = 0; i < 8; i++) {
+      const r = i % 2 === 0 ? rOut : rIn;
+      const a = -Math.PI / 2 + (i * Math.PI) / 4;
+      const px = sx + Math.cos(a) * r;
+      const py = sy + Math.sin(a) * r;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  private drawSharkBody(ctx: CanvasRenderingContext2D, flick: number): void {
+    // Dorsal fin with espresso outline
+    ctx.fillStyle = "#a6bedc";
+    ctx.strokeStyle = "#3b2a26";
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(6, -10);
+    ctx.quadraticCurveTo(17, -21, 18, -8);
+    ctx.quadraticCurveTo(16, -2, 11, 2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Tiny stubby side flippers (separate paths to prevent connecting fill lines)
+    ctx.beginPath();
+    ctx.ellipse(-13, 3, 5, 3, -0.45, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.ellipse(13, 3, 5, 3, 0.45, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Chubby pastel blue-grey glowing lantern body
+    const sharkGrad = ctx.createLinearGradient(0, -16, 0, 12);
+    sharkGrad.addColorStop(0.0, "#a6bedc");
+    sharkGrad.addColorStop(0.58, "#f0f6ff");
+    sharkGrad.addColorStop(1.0, "#ffffff");
+    ctx.fillStyle = sharkGrad;
+    ctx.beginPath();
+    ctx.moveTo(0, -16);
+    ctx.bezierCurveTo(12, -16, 15, -4, 13, 8);
+    ctx.bezierCurveTo(12, 13, 6, 14, 0, 14);
+    ctx.bezierCurveTo(-6, 14, -12, 13, -13, 8);
+    ctx.bezierCurveTo(-15, -4, -12, -16, 0, -16);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = "#3b2a26";
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+
+    // Soft glowing belly core
+    ctx.fillStyle = `rgba(255, 255, 255, ${(0.76 * flick).toFixed(3)})`;
+    ctx.beginPath();
+    ctx.ellipse(0, 7, 7.2, 5.2, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Tiny dot eyes + snout dots (separate beginPath per dot)
+    ctx.fillStyle = "#3b2420";
+    for (const [dx, dy, r] of [
+      [-6.2, -7.5, 1.25],
+      [6.2, -7.5, 1.25],
+      [-1.5, -11.5, 0.7],
+      [1.5, -11.5, 0.7]
+    ]) {
+      ctx.beginPath();
+      ctx.arc(dx, dy, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Clean wide-open mouth with short neat white zigzag teeth
+    ctx.save();
+    const traceMouth = () => {
+      ctx.beginPath();
+      ctx.moveTo(-6, -0.5);
+      ctx.bezierCurveTo(-6, -6.5, 6, -6.5, 6, -0.5);
+      ctx.bezierCurveTo(6, 5.2, -6, 5.2, -6, -0.5);
+      ctx.closePath();
+    };
+    traceMouth();
+    ctx.fillStyle = "#cf5c6e";
+    ctx.fill();
+    ctx.save();
+    traceMouth();
+    ctx.clip();
+    // Tiny soft pink tongue highlight
+    ctx.fillStyle = "#ff99ac";
+    ctx.beginPath();
+    ctx.ellipse(0, 3.0, 4.2, 2.6, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#ffffff";
+    // Short neat upper teeth
+    ctx.beginPath();
+    ctx.moveTo(-6, -7);
+    ctx.lineTo(-4.8, -5.0);
+    ctx.lineTo(-3.2, -2.6);
+    ctx.lineTo(-1.6, -4.6);
+    ctx.lineTo(0, -2.4);
+    ctx.lineTo(1.6, -4.6);
+    ctx.lineTo(3.2, -2.6);
+    ctx.lineTo(4.8, -5.0);
+    ctx.lineTo(6, -7);
+    ctx.closePath();
+    ctx.fill();
+    // Short neat lower teeth
+    ctx.beginPath();
+    ctx.moveTo(-6, 6);
+    ctx.lineTo(-4.2, 4.4);
+    ctx.lineTo(-2.4, 2.5);
+    ctx.lineTo(0, 4.2);
+    ctx.lineTo(2.4, 2.5);
+    ctx.lineTo(4.2, 4.4);
+    ctx.lineTo(6, 6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+    ctx.strokeStyle = "#3b2420";
+    ctx.lineWidth = 1.2;
+    traceMouth();
+    ctx.stroke();
+    ctx.restore();
   }
 }

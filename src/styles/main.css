@@ -691,37 +691,19 @@ input:focus-visible {
   transition: all 0.2s ease;
 }
 
-.tint-row {
+.lantern-style-header {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 8px;
-  flex-wrap: wrap;
 }
 
 .tint-label {
   font-size: 12px;
   color: var(--text-dim);
-  margin-right: 2px;
-}
-
-.tint-dot {
-  appearance: none;
-  width: 30px;
-  height: 30px;
-  border-radius: 50%;
-  border: 2px solid rgba(255, 255, 255, 0.22);
-  cursor: pointer;
-  transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
-}
-
-.tint-dot.active {
-  border-color: #fff;
-  transform: scale(1.1);
-  box-shadow: 0 0 12px rgba(255, 228, 168, 0.58);
 }
 
 .tint-name-pill {
-  margin-left: auto;
   font-size: 11.5px;
   line-height: 1.4;
   color: var(--gold-soft);
@@ -732,16 +714,69 @@ input:focus-visible {
   white-space: nowrap;
 }
 
-.wish-chips-scroll {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+.lantern-style-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 7px;
 }
 
-.wish-chips-scroll .chip-btn {
-  padding: 5px 11px;
-  min-height: 30px;
-  line-height: 1.45;
+.lantern-style-btn {
+  --style-glow: rgba(255, 200, 100, 0.42);
+  appearance: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-height: 54px;
+  padding: 6px 4px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  background: rgba(255, 255, 255, 0.045);
+  color: var(--text-dim);
+  font-family: var(--sans-font);
+  cursor: pointer;
+  transition: background 0.18s ease, border-color 0.18s ease, transform 0.15s ease, box-shadow 0.18s ease, color 0.18s ease;
+}
+
+.lantern-style-btn[data-tint="gold"]  { --style-glow: rgba(255, 198, 96, 0.48); }
+.lantern-style-btn[data-tint="rose"]  { --style-glow: rgba(255, 136, 170, 0.48); }
+.lantern-style-btn[data-tint="jade"]  { --style-glow: rgba(86, 238, 186, 0.46); }
+.lantern-style-btn[data-tint="lotus"] { --style-glow: rgba(255, 174, 198, 0.50); }
+.lantern-style-btn[data-tint="heart"] { --style-glow: rgba(255, 108, 152, 0.52); }
+.lantern-style-btn[data-tint="star"]  { --style-glow: rgba(255, 218, 102, 0.52); }
+.lantern-style-btn[data-tint="moon"]  { --style-glow: rgba(168, 192, 255, 0.52); }
+.lantern-style-btn[data-tint="shark"] { --style-glow: rgba(126, 198, 255, 0.52); }
+
+.lantern-style-btn:hover {
+  background: rgba(255, 255, 255, 0.09);
+  border-color: rgba(255, 232, 186, 0.34);
+  color: var(--text-main);
+  transform: translateY(-1px);
+}
+
+.lantern-style-btn:active {
+  transform: scale(0.96);
+}
+
+.lantern-style-btn.active {
+  background: rgba(255, 255, 255, 0.11);
+  border-color: var(--style-glow);
+  color: var(--gold-soft);
+  box-shadow: 0 0 14px var(--style-glow), inset 0 0 10px rgba(255, 255, 255, 0.06);
+}
+
+.lantern-style-icon {
+  width: 24px;
+  height: 24px;
+  display: block;
+  flex-shrink: 0;
+  filter: drop-shadow(0 0 4px rgba(0, 0, 0, 0.25));
+}
+
+.lantern-style-label {
+  font-size: 11px;
+  line-height: 1.35;
   white-space: nowrap;
 }
 
@@ -2372,16 +2407,11 @@ input:focus-visible {
 .saved-lantern-dot.gold { background: #ffc864; box-shadow: 0 0 8px rgba(255, 200, 100, 0.7); }
 .saved-lantern-dot.rose { background: #ff86a6; box-shadow: 0 0 8px rgba(255, 134, 166, 0.7); }
 .saved-lantern-dot.jade { background: #4ef0b6; box-shadow: 0 0 8px rgba(78, 240, 182, 0.7); }
+.saved-lantern-dot.lotus { background: #f8a2c2; box-shadow: 0 0 8px rgba(255, 174, 198, 0.72); }
+.saved-lantern-dot.heart { background: #ff5f8e; box-shadow: 0 0 8px rgba(255, 108, 152, 0.76); }
+.saved-lantern-dot.star { background: #ffd866; box-shadow: 0 0 8px rgba(255, 218, 102, 0.78); }
+.saved-lantern-dot.moon { background: #a8c0ff; box-shadow: 0 0 8px rgba(168, 192, 255, 0.76); }
 .saved-lantern-dot.shark { background: #7ab8ff; box-shadow: 0 0 8px rgba(122, 184, 255, 0.75); }
-
-.tint-dot.shark-tint {
-  background: linear-gradient(135deg, #86b4e6, #527ba8);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 13px;
-  line-height: 1;
-}
 
 .saved-lantern-body {
   flex: 1;
@@ -2612,27 +2642,13 @@ input:focus-visible {
     display: block;
   }
 
-  .tint-dot {
-    width: 34px;
-    height: 34px;
+  .lantern-style-grid {
+    gap: 8px;
   }
 
-  .wish-chips-scroll {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    scrollbar-width: none;
-    -webkit-overflow-scrolling: touch;
-    padding-bottom: 2px;
-  }
-
-  .wish-chips-scroll::-webkit-scrollbar {
-    display: none;
-  }
-
-  .wish-chips-scroll .chip-btn {
-    padding: 6px 12px;
-    min-height: 34px;
-    flex-shrink: 0;
+  .lantern-style-btn {
+    min-height: 56px;
+    border-radius: 13px;
   }
 
   /* Prevent iOS Safari auto-zoom on focus */

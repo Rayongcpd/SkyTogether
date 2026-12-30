@@ -1757,16 +1757,6 @@ el.choreographyGroup.querySelectorAll<HTMLButtonElement>(".preset-btn").forEach(
 
 el.studioCountdownBtn.addEventListener("click", () => startCountdown(5, selectedPalette, true));
 
-el.quickWishChips.querySelectorAll<HTMLButtonElement>(".chip-btn").forEach((chip) => {
-  chip.addEventListener("click", () => {
-    el.lanternInput.value = chip.dataset.wish || "";
-    syncLanternComposeUI();
-    if (!isCompactMobile()) {
-      el.lanternInput.focus();
-    }
-  });
-});
-
 bindLanternTintSelector((tint) => {
   selectedLanternTint = tint;
   syncLanternComposeUI();

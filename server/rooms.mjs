@@ -14,7 +14,7 @@ const HISTORY_DEDUP_MIN_MS = 10 * 60 * 1000;
 const HISTORY_DEDUP_MIN_METERS = 150;
 const REUSE_PLACE_NAME_MAX_METERS = 120;
 const ROOM_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-const VALID_TINTS = new Set(["gold", "rose", "jade", "shark"]);
+const VALID_TINTS = new Set(["gold", "rose", "jade", "lotus", "heart", "star", "moon", "shark"]);
 const VALID_DESTINATIONS = new Set([
   "rayong",
   "bangkok",

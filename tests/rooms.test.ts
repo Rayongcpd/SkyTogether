@@ -443,6 +443,31 @@ describe("Watch Together room manager", () => {
       emoji: "shark:heart",
       xNorm: 0.45
     });
+
+    // New lantern designs (lotus, heart, star, moon) are preserved; unknown tint falls back to gold
+    for (const tint of ["lotus", "heart", "star", "moon"]) {
+      manager.handleMessage(host, JSON.stringify({
+        type: "send_lantern",
+        text: `ทดสอบ ${tint}`,
+        tint
+      }));
+      expect(guest.sent.at(-1)).toMatchObject({
+        type: "lantern",
+        tint,
+        text: `ทดสอบ ${tint}`
+      });
+    }
+
+    manager.handleMessage(host, JSON.stringify({
+      type: "send_lantern",
+      text: "ทดสอบ fallback",
+      tint: "unknown-shape"
+    }));
+    expect(guest.sent.at(-1)).toMatchObject({
+      type: "lantern",
+      tint: "gold",
+      text: "ทดสอบ fallback"
+    });
   });
 
   it("deduplicates special-room members by clientId, closes replaced socket with 4000, and avoids duplicate join toast", () => {

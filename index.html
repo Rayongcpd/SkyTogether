@@ -138,21 +138,96 @@
       </div>
 
       <div class="lantern-panel" id="panelLanternCompose" role="tabpanel" aria-labelledby="tabLanternCompose">
-        <div class="tint-row">
-          <span class="tint-label">สีโคม:</span>
-          <button type="button" class="tint-dot active" data-tint="gold" style="background:linear-gradient(135deg,#ffc864,#ff9438);" title="ทองอุ่น" aria-label="สีทองอุ่น"></button>
-          <button type="button" class="tint-dot" data-tint="rose" style="background:linear-gradient(135deg,#ff94b2,#e65a82);" title="โรสโกลด์" aria-label="สีโรสโกลด์"></button>
-          <button type="button" class="tint-dot" data-tint="jade" style="background:linear-gradient(135deg,#5cf5be,#28b88a);" title="หยกมรกต" aria-label="สีหยกมรกต"></button>
-          <button type="button" class="tint-dot shark-tint" data-tint="shark" title="น้องฉลาม 🦈" aria-label="โคมน้องฉลาม">🦈</button>
-          <span class="tint-name-pill" id="lanternTintName">ทองอุ่น</span>
+        <div class="lantern-style-header">
+          <span class="tint-label">แบบโคม:</span>
+          <span class="tint-name-pill" id="lanternTintName">ยี่เป็งทอง</span>
         </div>
 
-        <div class="quick-chips wish-chips-scroll" id="quickWishChips">
-          <button type="button" class="chip-btn" data-wish="ขอให้มีความสุขทุกวัน">มีความสุขทุกวัน</button>
-          <button type="button" class="chip-btn" data-wish="คิดถึงนะ ไว้ไปดูของจริงด้วยกัน">ไว้ไปดูด้วยกัน</button>
-          <button type="button" class="chip-btn" data-wish="ขอให้ปีนี้ใจดีกับเรานะ">ปีนี้ใจดีกับเรา</button>
-          <button type="button" class="chip-btn" data-wish="ขอให้สมหวังทุกเรื่องนะ">ขอให้สมหวังนะ</button>
-          <button type="button" class="chip-btn" data-wish="ขอบคุณที่อยู่ข้างกันเสมอ">ขอบคุณที่อยู่ข้างกัน</button>
+        <div class="lantern-style-grid" id="lanternStyleGrid" role="group" aria-label="เลือกแบบโคมลอย">
+          <button type="button" class="lantern-style-btn active" data-tint="gold" aria-pressed="true" title="ยี่เป็งทอง">
+            <svg class="lantern-style-icon" viewBox="0 0 28 28" aria-hidden="true">
+              <path d="M9 5Q14 2 19 5C23 10 22 17 19 22H9C6 17 5 10 9 5Z" fill="#ffd98a" stroke="#f59d3d" stroke-width="1.4"/>
+              <path d="M11.5 4.8Q10.5 13 11.5 22M16.5 4.8Q17.5 13 16.5 22" stroke="#d88224" stroke-width="0.9" fill="none" opacity="0.55"/>
+              <ellipse cx="14" cy="22" rx="5.2" ry="1.6" fill="none" stroke="#6e3e16" stroke-width="1.4"/>
+              <circle cx="14" cy="17.5" r="2.2" fill="#fffdf0"/>
+            </svg>
+            <span class="lantern-style-label">ยี่เป็ง</span>
+          </button>
+
+          <button type="button" class="lantern-style-btn" data-tint="rose" aria-pressed="false" title="โรสโกลด์">
+            <svg class="lantern-style-icon" viewBox="0 0 28 28" aria-hidden="true">
+              <path d="M9 5Q14 2 19 5C23 10 22 17 19 22H9C6 17 5 10 9 5Z" fill="#ffc2d6" stroke="#eb6f92" stroke-width="1.4"/>
+              <path d="M11.5 4.8Q10.5 13 11.5 22M16.5 4.8Q17.5 13 16.5 22" stroke="#d85b80" stroke-width="0.9" fill="none" opacity="0.55"/>
+              <ellipse cx="14" cy="22" rx="5.2" ry="1.6" fill="none" stroke="#6e2e44" stroke-width="1.4"/>
+              <circle cx="14" cy="17.5" r="2.2" fill="#fff5f8"/>
+            </svg>
+            <span class="lantern-style-label">โรส</span>
+          </button>
+
+          <button type="button" class="lantern-style-btn" data-tint="jade" aria-pressed="false" title="หยกมรกต">
+            <svg class="lantern-style-icon" viewBox="0 0 28 28" aria-hidden="true">
+              <path d="M9 5Q14 2 19 5C23 10 22 17 19 22H9C6 17 5 10 9 5Z" fill="#aef7de" stroke="#36c99d" stroke-width="1.4"/>
+              <path d="M11.5 4.8Q10.5 13 11.5 22M16.5 4.8Q17.5 13 16.5 22" stroke="#249e7a" stroke-width="0.9" fill="none" opacity="0.55"/>
+              <ellipse cx="14" cy="22" rx="5.2" ry="1.6" fill="none" stroke="#1e5c4a" stroke-width="1.4"/>
+              <circle cx="14" cy="17.5" r="2.2" fill="#f2fff9"/>
+            </svg>
+            <span class="lantern-style-label">หยก</span>
+          </button>
+
+          <button type="button" class="lantern-style-btn" data-tint="lotus" aria-pressed="false" title="ดอกบัว">
+            <svg class="lantern-style-icon" viewBox="0 0 28 28" aria-hidden="true">
+              <ellipse cx="14" cy="22" rx="7.2" ry="2.1" fill="#488f76"/>
+              <path d="M13 21.5C6 21 3 16 4.5 12C9 11 12 15 13 21.5Z" fill="#f392b4"/>
+              <path d="M15 21.5C22 21 25 16 23.5 12C19 11 16 15 15 21.5Z" fill="#f392b4"/>
+              <path d="M14 21.5C8 19 6 12 8.5 7C12 8.5 13.5 14 14 21.5Z" fill="#ffc8da"/>
+              <path d="M14 21.5C20 19 22 12 19.5 7C16 8.5 14.5 14 14 21.5Z" fill="#ffc8da"/>
+              <path d="M14 21.5C8.5 18 9.5 9 14 4.5C18.5 9 19.5 18 14 21.5Z" fill="#fff0f5" stroke="#e47ba2" stroke-width="1"/>
+              <circle cx="14" cy="16.5" r="2.3" fill="#ffe694"/>
+            </svg>
+            <span class="lantern-style-label">ดอกบัว</span>
+          </button>
+
+          <button type="button" class="lantern-style-btn" data-tint="heart" aria-pressed="false" title="หัวใจชมพู">
+            <svg class="lantern-style-icon" viewBox="0 0 28 28" aria-hidden="true">
+              <path d="M14 23C10.5 20.2 3.5 15.2 3.5 9.8C3.5 4.6 10 3.2 14 8C18 3.2 24.5 4.6 24.5 9.8C24.5 15.2 17.5 20.2 14 23Z" fill="#ff9aba" stroke="#ff4f82" stroke-width="1.4"/>
+              <path d="M14 8.2V22" stroke="#cc3e6e" stroke-width="0.8" opacity="0.4"/>
+              <circle cx="14" cy="15.5" r="2.4" fill="#fff6f9"/>
+            </svg>
+            <span class="lantern-style-label">หัวใจ</span>
+          </button>
+
+          <button type="button" class="lantern-style-btn" data-tint="star" aria-pressed="false" title="โคมดาว">
+            <svg class="lantern-style-icon" viewBox="0 0 28 28" aria-hidden="true">
+              <path d="M14 3.5L17.1 9.8L24 10.8L19 15.7L20.2 22.5L14 19.3L7.8 22.5L9 15.7L4 10.8L10.9 9.8Z" fill="#ffe892" stroke="#f5a623" stroke-width="1.3" stroke-linejoin="round"/>
+              <path d="M14 19.3V24.5" stroke="#ffc864" stroke-width="1.2"/>
+              <circle cx="14" cy="24.8" r="1.3" fill="#ffc864"/>
+              <circle cx="14" cy="13.8" r="2.3" fill="#ffffff"/>
+            </svg>
+            <span class="lantern-style-label">โคมดาว</span>
+          </button>
+
+          <button type="button" class="lantern-style-btn" data-tint="moon" aria-pressed="false" title="จันทร์เสี้ยว">
+            <svg class="lantern-style-icon" viewBox="0 0 28 28" aria-hidden="true">
+              <path d="M18 4C6.5 5 3.5 18 13.2 22.8C17.2 24.6 21.5 23 23 19.8C17.5 21 11.4 17.4 11.8 11.6C12 7.6 14.8 5 18 4Z" fill="#dce6ff" stroke="#8aa4f5" stroke-width="1.3"/>
+              <path d="M18.2 4.8L19.4 11.8" stroke="#dce6ff" stroke-width="0.9" opacity="0.7"/>
+              <path d="M19.4 10.6L20.3 12.9L22.6 13.8L20.3 14.7L19.4 17L18.5 14.7L16.2 13.8L18.5 12.9Z" fill="#ffe896"/>
+            </svg>
+            <span class="lantern-style-label">จันทร์</span>
+          </button>
+
+          <button type="button" class="lantern-style-btn" data-tint="shark" aria-pressed="false" title="น้องฉลาม 🦈">
+            <svg class="lantern-style-icon" viewBox="0 0 28 28" aria-hidden="true">
+              <path d="M17.5 8Q24.5 2 24 10Q22.5 14 19.5 16Z" fill="#a6bedc" stroke="#3b2a26" stroke-width="1.2"/>
+              <ellipse cx="6.2" cy="17.5" rx="3.2" ry="1.8" transform="rotate(-24 6.2 17.5)" fill="#a6bedc" stroke="#3b2a26" stroke-width="1.1"/>
+              <ellipse cx="21.8" cy="17.5" rx="3.2" ry="1.8" transform="rotate(24 21.8 17.5)" fill="#a6bedc" stroke="#3b2a26" stroke-width="1.1"/>
+              <path d="M14 5C21 5 22.8 12.2 21.4 19.5C20.8 22.5 17.4 23.2 14 23.2C10.6 23.2 7.2 22.5 6.6 19.5C5.2 12.2 7 5 14 5Z" fill="#dcebff" stroke="#3b2a26" stroke-width="1.2"/>
+              <circle cx="10.4" cy="10.6" r="1.05" fill="#3b2420"/>
+              <circle cx="17.6" cy="10.6" r="1.05" fill="#3b2420"/>
+              <ellipse cx="14" cy="15.8" rx="4.2" ry="2.8" fill="#cf5c6e" stroke="#3b2420" stroke-width="1"/>
+              <path d="M10.8 14.3L12.3 15.6L14 14.2L15.7 15.6L17.2 14.3" stroke="#fff" stroke-width="1.1" fill="none" stroke-linejoin="round"/>
+            </svg>
+            <span class="lantern-style-label">ฉลาม</span>
+          </button>
         </div>
 
         <div class="lantern-input-wrap">
