@@ -2,11 +2,19 @@ import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { formatStatusTimestampTh } from "../config/statuses";
 import {
+  buildCurvedArcPoints,
   formatClockHm,
+  formatDistanceTh,
   formatVisitTimeRange,
   groupLocationHistory,
+  haversineMeters,
   type LocationHistoryDayGroup
 } from "../services/locationService";
+import {
+  createWeatherClient,
+  formatWeatherBadgeTh,
+  type LocalWeather
+} from "../services/weatherService";
 import type { LocationHistoryEntry, MemberLocation, MemberStatus, RoomState } from "../types";
 
 export type GpsStatusKind = "idle" | "loading" | "ok" | "error";
@@ -18,6 +26,7 @@ export interface RoomMapElements {
   panelLive: HTMLElement;
   panelHistory: HTMLElement;
   canvas: HTMLElement;
+  distancePill: HTMLButtonElement;
   gpsStatus: HTMLElement;
   refreshBtn: HTMLButtonElement;
   fitBtn: HTMLButtonElement;
@@ -85,6 +94,7 @@ function getProfileColor(
 function buildMemberPopupHtml(
   loc: MemberLocation,
   status: MemberStatus | undefined,
+  weather: LocalWeather | null,
   isSelf: boolean
 ): string {
   const name = escapeHtml(loc.name + (isSelf ? " (ฉัน)" : ""));
@@ -93,6 +103,9 @@ function buildMemberPopupHtml(
   const timeText = escapeHtml(formatShortTime(loc.updatedAt));
   const statusLine = status?.text
     ? `<div class="sky-popup-status">${escapeHtml(`${status.emoji} ${status.text}`)}</div>`
+    : "";
+  const weatherLine = weather
+    ? `<div class="sky-popup-weather">${escapeHtml(formatWeatherBadgeTh(weather))}</div>`
     : "";
   const accuracyLine =
     typeof loc.accuracy === "number" && loc.accuracy > 0
@@ -106,6 +119,7 @@ function buildMemberPopupHtml(
       </div>
       ${statusLine}
       <div class="sky-popup-place">📍 ${place}</div>
+      ${weatherLine}
       <div class="sky-popup-meta">${timeText}${accuracyLine}</div>
     </div>
   `;
@@ -129,7 +143,9 @@ function buildHistoryPopupHtml(entry: LocationHistoryEntry, isSelf: boolean): st
 }
 
 export function createRoomMapController(elements: RoomMapElements): RoomMapController {
+  const weatherClient = createWeatherClient();
   let map: L.Map | null = null;
+  let arcLayer: L.LayerGroup | null = null;
   let historyDotsLayer: L.LayerGroup | null = null;
   let memberMarkersLayer: L.LayerGroup | null = null;
   let hasAutoFitted = false;
@@ -198,9 +214,69 @@ export function createRoomMapController(elements: RoomMapElements): RoomMapContr
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>'
     }).addTo(map);
 
+    arcLayer = L.layerGroup().addTo(map);
     historyDotsLayer = L.layerGroup().addTo(map);
     memberMarkersLayer = L.layerGroup().addTo(map);
     return map;
+  }
+
+  function findDistancePair(state: RoomState): [MemberLocation, MemberLocation] | null {
+    if (state.locations.length < 2) return null;
+    if (state.profileId) {
+      const selfLoc = state.locations.find((loc) => loc.profileId === state.profileId);
+      const otherLoc = state.locations.find((loc) => loc.profileId !== state.profileId);
+      if (selfLoc && otherLoc) return [selfLoc, otherLoc];
+    }
+    return [state.locations[0], state.locations[1]];
+  }
+
+  function renderDistanceAndArc(state: RoomState): void {
+    arcLayer?.clearLayers();
+    const pair = findDistancePair(state);
+    if (!pair) {
+      elements.distancePill.style.display = "none";
+      return;
+    }
+    const [a, b] = pair;
+    const distMeters = haversineMeters(a.lat, a.lng, b.lat, b.lng);
+    elements.distancePill.textContent = `✨ ห่างกัน ${formatDistanceTh(distMeters)}`;
+    elements.distancePill.style.display = "inline-flex";
+
+    if (map && arcLayer && distMeters >= 200) {
+      const points = buildCurvedArcPoints(a.lat, a.lng, b.lat, b.lng);
+      L.polyline(points, {
+        color: "#ffc864",
+        weight: 5,
+        opacity: 0.16,
+        interactive: false
+      }).addTo(arcLayer);
+      L.polyline(points, {
+        color: "#ffd98a",
+        weight: 1.8,
+        opacity: 0.78,
+        dashArray: "5 7",
+        interactive: false
+      }).addTo(arcLayer);
+    }
+  }
+
+  function refreshWeatherForLocations(state: RoomState): void {
+    if (state.locations.length === 0) return;
+    for (const loc of state.locations) {
+      if (weatherClient.getCached(loc.lat, loc.lng)) continue;
+      const targetProfileId = loc.profileId;
+      void weatherClient.fetchWeather(loc.lat, loc.lng).then((weather) => {
+        if (!weather || !latestState) return;
+        renderMemberCards(latestState);
+        const marker = memberMarkerMap.get(targetProfileId);
+        const liveLoc = latestState.locations.find((item) => item.profileId === targetProfileId);
+        if (marker && liveLoc) {
+          const isSelf = Boolean(latestState.profileId && liveLoc.profileId === latestState.profileId);
+          const status = latestState.statuses.find((s) => s.profileId === liveLoc.profileId);
+          marker.setPopupContent(buildMemberPopupHtml(liveLoc, status, weather, isSelf));
+        }
+      });
+    }
   }
 
   function renderMemberCards(state: RoomState): void {
@@ -243,12 +319,19 @@ export function createRoomMapController(elements: RoomMapElements): RoomMapContr
       place.className = "map-member-place";
       place.textContent = loc.placeName || formatCoords(loc.lat, loc.lng);
 
+      const weather = weatherClient.getCached(loc.lat, loc.lng);
       const time = document.createElement("div");
       time.className = "map-member-time";
       time.textContent = formatShortTime(loc.updatedAt);
 
       card.appendChild(top);
       card.appendChild(place);
+      if (weather) {
+        const weatherEl = document.createElement("div");
+        weatherEl.className = "map-member-weather";
+        weatherEl.textContent = formatWeatherBadgeTh(weather);
+        card.appendChild(weatherEl);
+      }
       card.appendChild(time);
 
       card.addEventListener("click", () => {
@@ -528,10 +611,15 @@ export function createRoomMapController(elements: RoomMapElements): RoomMapContr
         icon,
         zIndexOffset: isSelf ? 300 : loc.online ? 200 : 100
       });
-      marker.bindPopup(buildMemberPopupHtml(loc, statusByProfile.get(loc.profileId), isSelf));
+      const weather = weatherClient.getCached(loc.lat, loc.lng);
+      marker.bindPopup(
+        buildMemberPopupHtml(loc, statusByProfile.get(loc.profileId), weather, isSelf)
+      );
       marker.addTo(memberMarkersLayer!);
       memberMarkerMap.set(loc.profileId, marker);
     }
+
+    renderDistanceAndArc(state);
 
     if (!hasAutoFitted && state.locations.length > 0) {
       fitAllInternal(state);
@@ -569,10 +657,30 @@ export function createRoomMapController(elements: RoomMapElements): RoomMapContr
     renderMemberCards(state);
     renderHistoryFilters(state);
     renderHistoryList(state, filteredDayGroups);
+    renderDistanceAndArc(state);
     if (map) {
       renderMapLayers(state);
     }
+    refreshWeatherForLocations(state);
   }
+
+  const fitAllAction = () => {
+    if (!latestState) return;
+    clearFocusedHistory();
+    const runFit = () => {
+      if (!latestState) return;
+      fitAllInternal(latestState);
+      hasAutoFitted = true;
+    };
+    if (subView !== "live") {
+      setSubView("live", runFit);
+      return;
+    }
+    ensureMap();
+    runFit();
+  };
+
+  elements.distancePill.addEventListener("click", fitAllAction);
 
   return {
     show(state) {
@@ -594,21 +702,7 @@ export function createRoomMapController(elements: RoomMapElements): RoomMapContr
     update(state) {
       renderAll(state);
     },
-    fitAll() {
-      if (!latestState) return;
-      clearFocusedHistory();
-      const runFit = () => {
-        if (!latestState) return;
-        fitAllInternal(latestState);
-        hasAutoFitted = true;
-      };
-      if (subView !== "live") {
-        setSubView("live", runFit);
-        return;
-      }
-      ensureMap();
-      runFit();
-    },
+    fitAll: fitAllAction,
     setGpsStatus(kind, text) {
       elements.gpsStatus.textContent = text;
       elements.gpsStatus.classList.remove("loading", "ok", "error");
@@ -627,8 +721,10 @@ export function createRoomMapController(elements: RoomMapElements): RoomMapContr
       memberMarkerMap.clear();
       historyMarkerMap.clear();
       expandedGroupIds.clear();
+      arcLayer?.clearLayers();
       historyDotsLayer?.clearLayers();
       memberMarkersLayer?.clearLayers();
+      elements.distancePill.style.display = "none";
       elements.tabLive.classList.add("active");
       elements.tabLive.setAttribute("aria-selected", "true");
       elements.tabHistory.classList.remove("active");
@@ -648,6 +744,7 @@ export function createRoomMapController(elements: RoomMapElements): RoomMapContr
         map.remove();
         map = null;
       }
+      arcLayer = null;
       historyDotsLayer = null;
       memberMarkersLayer = null;
     }

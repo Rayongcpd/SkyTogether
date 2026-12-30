@@ -2,12 +2,18 @@ import { describe, expect, it, vi } from "vitest";
 // @ts-expect-error ESM server helper without separate .d.ts
 import { createReverseGeocoder, formatPlaceNameFromBigDataCloud, formatPlaceNameFromNominatim } from "../server/geocode.mjs";
 import {
+  buildCurvedArcPoints,
   formatDistanceTh,
   formatVisitTimeRange,
   groupLocationHistory,
   haversineMeters,
   requestBrowserLocation
 } from "../src/services/locationService";
+import {
+  createWeatherClient,
+  describeWmoWeatherTh,
+  formatWeatherBadgeTh
+} from "../src/services/weatherService";
 
 describe("location helpers and reverse geocoder", () => {
   it("formats compact place names from Nominatim payloads", () => {
@@ -103,6 +109,42 @@ describe("location helpers and reverse geocoder", () => {
     expect(formatDistanceTh(420)).toBe("420 ม.");
     expect(formatDistanceTh(2450)).toBe("2.5 กม.");
     expect(formatDistanceTh(146_000)).toBe("146 กม.");
+    expect(formatDistanceTh(1_094_000)).toBe("1,094 กม.");
+
+    const arc = buildCurvedArcPoints(17.006, 99.826, 7.206, 100.5919, 10);
+    expect(arc).toHaveLength(11);
+    expect(arc[0]).toEqual([17.006, 99.826]);
+    expect(arc[10]).toEqual([7.206, 100.5919]);
+    const midChordLng = (99.826 + 100.5919) * 0.5;
+    expect(arc[5][1]).not.toBeCloseTo(midChordLng, 2);
+  });
+
+  it("maps WMO weather codes to Thai descriptions and caches Open-Meteo responses", async () => {
+    expect(describeWmoWeatherTh(0, true)).toEqual({ emoji: "☀️", labelTh: "ท้องฟ้าแจ่มใส" });
+    expect(describeWmoWeatherTh(0, false)).toEqual({ emoji: "🌙", labelTh: "ท้องฟ้าโปร่ง" });
+    expect(describeWmoWeatherTh(63, false)).toEqual({ emoji: "🌧️", labelTh: "มีฝนตก" });
+    expect(describeWmoWeatherTh(95, true)).toEqual({ emoji: "⛈️", labelTh: "ฝนฟ้าคะนอง" });
+    expect(describeWmoWeatherTh(45, true)).toEqual({ emoji: "🌫️", labelTh: "มีหมอก" });
+
+    const fetchMock = vi.fn(async () =>
+      new Response(
+        JSON.stringify({ current: { temperature_2m: 25.4, weather_code: 0, is_day: 0 } }),
+        { status: 200 }
+      )
+    );
+    const client = createWeatherClient({ fetchImpl: fetchMock });
+    const w1 = await client.fetchWeather(17.006, 99.826);
+    const w2 = await client.fetchWeather(17.007, 99.827);
+    expect(w1).not.toBeNull();
+    expect(w2).toEqual(w1);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(formatWeatherBadgeTh(w1!)).toBe("🌙 25°C · ท้องฟ้าโปร่ง");
+    expect(client.getCached(17.006, 99.826)).toEqual(w1);
+
+    const failClient = createWeatherClient({
+      fetchImpl: vi.fn(async () => new Response("err", { status: 500 }))
+    });
+    expect(await failClient.fetchWeather(7.206, 100.5919)).toBeNull();
   });
 
   it("falls back to standard accuracy on GPS timeout and maps denied error", async () => {

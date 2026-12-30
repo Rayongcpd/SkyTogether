@@ -186,6 +186,7 @@ export interface HudElements {
   fitMapBoundsBtn: HTMLButtonElement;
   refreshLocationBtn: HTMLButtonElement;
   roomMapCanvas: HTMLElement;
+  mapDistancePill: HTMLButtonElement;
   mapMemberCards: HTMLElement;
   mapHistoryFilters: HTMLElement;
   mapHistoryList: HTMLElement;
@@ -374,6 +375,7 @@ export function getHudElements(): HudElements {
     fitMapBoundsBtn: byId("fitMapBoundsBtn"),
     refreshLocationBtn: byId("refreshLocationBtn"),
     roomMapCanvas: byId("roomMapCanvas"),
+    mapDistancePill: byId("mapDistancePill"),
     mapMemberCards: byId("mapMemberCards"),
     mapHistoryFilters: byId("mapHistoryFilters"),
     mapHistoryList: byId("mapHistoryList"),

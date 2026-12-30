@@ -168,7 +168,56 @@ export function formatDistanceTh(meters: number): string {
   if (!Number.isFinite(meters) || meters < 0) return "";
   if (meters < 1000) return `${Math.round(meters)} ม.`;
   if (meters < 10_000) return `${(meters / 1000).toFixed(1)} กม.`;
-  return `${Math.round(meters / 1000)} กม.`;
+  return `${Math.round(meters / 1000).toLocaleString("en-US")} กม.`;
+}
+
+/**
+ * Generate points along a smooth quadratic Bézier arc between two coordinates.
+ */
+export function buildCurvedArcPoints(
+  lat1: number,
+  lng1: number,
+  lat2: number,
+  lng2: number,
+  segments = 28
+): Array<[number, number]> {
+  const safeSegments = Math.max(2, Math.floor(segments));
+  const midLat = (lat1 + lat2) * 0.5;
+  const midLng = (lng1 + lng2) * 0.5;
+  const dLat = lat2 - lat1;
+  const dLng = lng2 - lng1;
+  const chordLen = Math.hypot(dLat, dLng);
+
+  if (chordLen < 1e-6) {
+    return [
+      [lat1, lng1],
+      [lat2, lng2]
+    ];
+  }
+
+  let nx = -dLat / chordLen;
+  let ny = dLng / chordLen;
+  // Bias the arc gently eastward/upward for a pleasing curve on north-south and east-west spans
+  if (ny < 0 || (Math.abs(ny) < 1e-4 && nx < 0)) {
+    nx = -nx;
+    ny = -ny;
+  }
+
+  const offset = Math.min(chordLen * 0.18, 6);
+  const ctrlLat = Math.max(-85, Math.min(85, midLat + ny * offset));
+  const ctrlLng = midLng + nx * offset;
+
+  const points: Array<[number, number]> = [];
+  for (let i = 0; i <= safeSegments; i++) {
+    const t = i / safeSegments;
+    const inv = 1 - t;
+    const lat = inv * inv * lat1 + 2 * inv * t * ctrlLat + t * t * lat2;
+    const lng = inv * inv * lng1 + 2 * inv * t * ctrlLng + t * t * lng2;
+    points.push([Math.max(-85, Math.min(85, lat)), lng]);
+  }
+  points[0] = [lat1, lng1];
+  points[points.length - 1] = [lat2, lng2];
+  return points;
 }
 
 function getCurrentPositionPromise(
