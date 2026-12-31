@@ -28,7 +28,6 @@ export interface RoomMapElements {
   canvas: HTMLElement;
   distancePill: HTMLButtonElement;
   themeToggleBtn: HTMLButtonElement;
-  historyThemeToggleBtn: HTMLButtonElement;
   gpsStatus: HTMLElement;
   refreshBtn: HTMLButtonElement;
   fitBtn: HTMLButtonElement;
@@ -180,15 +179,12 @@ export function createRoomMapController(elements: RoomMapElements): RoomMapContr
   function applyMapTheme(theme: MapTheme, persist = true): void {
     mapTheme = theme;
     const isLight = theme === "light";
-    const title = isLight ? "เปลี่ยนเป็นโหมดมืด" : "เปลี่ยนเป็นโหมดสว่าง";
     elements.canvas.classList.toggle("is-light", isLight);
-    elements.panelHistory.classList.toggle("is-light", isLight);
     elements.themeToggleBtn.textContent = isLight ? "🌙 มืด" : "☀️ สว่าง";
     elements.themeToggleBtn.setAttribute("aria-pressed", String(!isLight));
-    elements.themeToggleBtn.title = title;
-    elements.historyThemeToggleBtn.textContent = isLight ? "🌙" : "☀️";
-    elements.historyThemeToggleBtn.setAttribute("aria-pressed", String(!isLight));
-    elements.historyThemeToggleBtn.title = title;
+    elements.themeToggleBtn.title = isLight
+      ? "เปลี่ยนเป็นแผนที่โหมดมืด"
+      : "เปลี่ยนเป็นแผนที่โหมดสว่าง";
     if (persist) {
       try {
         localStorage.setItem(MAP_THEME_STORAGE_KEY, theme);
@@ -203,9 +199,6 @@ export function createRoomMapController(elements: RoomMapElements): RoomMapContr
 
   applyMapTheme(mapTheme, false);
   elements.themeToggleBtn.addEventListener("click", () => {
-    applyMapTheme(mapTheme === "light" ? "dark" : "light");
-  });
-  elements.historyThemeToggleBtn.addEventListener("click", () => {
     applyMapTheme(mapTheme === "light" ? "dark" : "light");
   });
 

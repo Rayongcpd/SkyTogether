@@ -2116,15 +2116,7 @@ input:focus-visible {
   gap: 8px;
 }
 
-.map-history-topbar {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
 .map-history-filters {
-  flex: 1;
-  min-width: 0;
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: 1fr;
@@ -2133,30 +2125,6 @@ input:focus-visible {
   border-radius: 12px;
   background: rgba(255, 255, 255, 0.035);
   border: 1px solid rgba(255, 255, 255, 0.08);
-}
-
-.map-history-theme-btn {
-  appearance: none;
-  width: 34px;
-  height: 34px;
-  margin-left: auto;
-  flex-shrink: 0;
-  border-radius: 11px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(255, 255, 255, 0.045);
-  color: #f4f7ff;
-  font-size: 14px;
-  line-height: 1;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  transition: background 0.2s ease, border-color 0.2s ease;
-}
-
-.map-history-theme-btn:hover {
-  background: rgba(255, 255, 255, 0.1);
-  border-color: rgba(255, 224, 150, 0.44);
 }
 
 .map-history-filters:empty {
@@ -2381,117 +2349,6 @@ input:focus-visible {
 
 .map-history-more-btn:hover {
   background: rgba(255, 200, 100, 0.1);
-}
-
-/* Light mode synced with map theme — soft frosted mist-slate glass */
-.map-history-section.is-light .map-history-filters {
-  background: rgba(196, 210, 230, 0.72);
-  border-color: rgba(255, 255, 255, 0.26);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
-}
-
-.map-history-section.is-light .map-filter-chip {
-  color: #1e2d45;
-}
-
-.map-history-section.is-light .map-filter-chip.active {
-  background: rgba(232, 239, 248, 0.88);
-  color: #0f1b30;
-  box-shadow: 0 1px 4px rgba(8, 16, 32, 0.16);
-}
-
-.map-history-section.is-light .map-filter-dot {
-  box-shadow: 0 0 0 1px rgba(15, 27, 48, 0.22);
-}
-
-.map-history-section.is-light .map-history-theme-btn {
-  background: rgba(196, 210, 230, 0.72);
-  border-color: rgba(255, 255, 255, 0.26);
-  color: #0f1b30;
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
-}
-
-.map-history-section.is-light .map-history-theme-btn:hover {
-  background: rgba(220, 230, 244, 0.84);
-  border-color: rgba(138, 75, 8, 0.35);
-}
-
-.map-history-section.is-light .map-history-day {
-  background: rgba(212, 222, 236, 0.82);
-  border-color: rgba(255, 255, 255, 0.26);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-}
-
-.map-history-section.is-light .map-history-day-toggle:hover,
-.map-history-section.is-light .map-history-row:hover {
-  background: rgba(15, 27, 48, 0.06);
-}
-
-.map-history-section.is-light .map-history-day-label {
-  color: #8a4b08;
-}
-
-.map-history-section.is-light .map-history-day-meta,
-.map-history-section.is-light .map-history-row-time {
-  color: #3b4d68;
-}
-
-.map-history-section.is-light .map-history-rows {
-  border-top-color: rgba(15, 27, 48, 0.11);
-}
-
-.map-history-section.is-light .map-history-item-wrap {
-  border-bottom-color: rgba(15, 27, 48, 0.09);
-}
-
-.map-history-section.is-light .map-history-row-place {
-  color: #0f1b30;
-}
-
-.map-history-section.is-light .map-history-row-count {
-  color: #713c07;
-  background: rgba(180, 105, 14, 0.14);
-  border-color: rgba(138, 75, 8, 0.28);
-}
-
-.map-history-section.is-light .map-history-row-count:hover,
-.map-history-section.is-light .map-history-row-count.expanded {
-  background: rgba(180, 105, 14, 0.24);
-  border-color: rgba(138, 75, 8, 0.45);
-}
-
-.map-history-section.is-light .map-history-go {
-  color: #8a4b08;
-}
-
-.map-history-section.is-light .map-history-time-chip {
-  color: #713c07;
-  background: rgba(180, 105, 14, 0.13);
-  border-color: rgba(138, 75, 8, 0.28);
-}
-
-.map-history-section.is-light .map-history-time-chip:hover {
-  background: rgba(180, 105, 14, 0.24);
-  border-color: rgba(138, 75, 8, 0.48);
-}
-
-.map-history-section.is-light .map-history-more-btn {
-  color: #7a4208;
-  border-top-color: rgba(15, 27, 48, 0.1);
-  background: rgba(15, 27, 48, 0.05);
-}
-
-.map-history-section.is-light .map-history-more-btn:hover {
-  background: rgba(15, 27, 48, 0.1);
-}
-
-.map-history-section.is-light .map-empty-note {
-  background: rgba(212, 222, 236, 0.8);
-  color: #2b3c56;
-  border-color: rgba(15, 27, 48, 0.18);
 }
 
 .map-empty-note {
