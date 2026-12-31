@@ -69,21 +69,22 @@ export function formatVisitTimeRange(firstAt: number, lastAt: number): string {
   const last = formatClockHm(lastAt);
   if (!first) return last;
   if (!last || first === last) return first;
-  return `${first} – ${last}`;
+  return `${first}–${last}`;
 }
 
-const SAME_STAY_DISTANCE_METERS = 250;
-const SAME_PLACE_NAME_MAX_METERS = 1000;
+export function formatCompactPlaceLabel(placeName: string): string {
+  return placeName.trim().replace(/,\s*จังหวัด/g, ", ");
+}
+
+const SAME_STAY_DISTANCE_METERS = 500;
 
 function isSameStay(prev: GroupedLocationVisit, entry: LocationHistoryEntry): boolean {
-  const dist = haversineMeters(prev.lat, prev.lng, entry.lat, entry.lng);
-  if (dist <= SAME_STAY_DISTANCE_METERS) return true;
-  const prevPlace = prev.placeName.trim();
-  const nextPlace = entry.placeName.trim();
-  if (prevPlace && nextPlace && prevPlace === nextPlace && dist <= SAME_PLACE_NAME_MAX_METERS) {
+  const prevPlace = prev.placeName.trim().toLowerCase();
+  const nextPlace = entry.placeName.trim().toLowerCase();
+  if (prevPlace && nextPlace && prevPlace === nextPlace) {
     return true;
   }
-  return false;
+  return haversineMeters(prev.lat, prev.lng, entry.lat, entry.lng) <= SAME_STAY_DISTANCE_METERS;
 }
 
 /**

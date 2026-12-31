@@ -513,7 +513,6 @@ function refreshStatusViews(): void {
 const roomMap = createRoomMapController({
   tabLive: el.tabMapLive,
   tabHistory: el.tabMapHistory,
-  historyCount: el.mapHistoryCount,
   panelLive: el.panelMapLive,
   panelHistory: el.panelMapHistory,
   canvas: el.roomMapCanvas,

@@ -158,7 +158,6 @@ export interface HudElements {
   panelRoomManage: HTMLElement;
   tabMapLive: HTMLButtonElement;
   tabMapHistory: HTMLButtonElement;
-  mapHistoryCount: HTMLElement;
   panelMapLive: HTMLElement;
   panelMapHistory: HTMLElement;
   mapGpsStatus: HTMLElement;
@@ -331,7 +330,6 @@ export function getHudElements(): HudElements {
     panelRoomManage: byId("panelRoomManage"),
     tabMapLive: byId("tabMapLive"),
     tabMapHistory: byId("tabMapHistory"),
-    mapHistoryCount: byId("mapHistoryCount"),
     panelMapLive: byId("panelMapLive"),
     panelMapHistory: byId("panelMapHistory"),
     mapGpsStatus: byId("mapGpsStatus"),

@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createReverseGeocoder, formatPlaceNameFromBigDataCloud, formatPlaceNameFromNominatim } from "../server/geocode.mjs";
 import {
   buildCurvedArcPoints,
+  formatCompactPlaceLabel,
   formatDistanceTh,
   formatVisitTimeRange,
   groupLocationHistory,
@@ -188,7 +189,9 @@ describe("location helpers and reverse geocoder", () => {
       new Date(2026, 11, day, hour, min, 0).getTime();
 
     expect(formatVisitTimeRange(t(30, 21, 27), t(30, 21, 27))).toBe("21:27");
-    expect(formatVisitTimeRange(t(30, 21, 27), t(30, 21, 40))).toBe("21:27 – 21:40");
+    expect(formatVisitTimeRange(t(30, 21, 27), t(30, 21, 40))).toBe("21:27–21:40");
+    expect(formatCompactPlaceLabel("บ้านน้ำเรื่อง, จังหวัดสุโขทัย")).toBe("บ้านน้ำเรื่อง, สุโขทัย");
+    expect(formatCompactPlaceLabel("จังหวัดสุโขทัย")).toBe("จังหวัดสุโขทัย");
 
     const groups = groupLocationHistory(
       [
@@ -223,6 +226,26 @@ describe("location helpers and reverse geocoder", () => {
           recordedAt: t(30, 21, 27)
         },
         {
+          id: "p1-same-name-far-b",
+          profileId: "p1",
+          name: "P.Pharan",
+          lat: 17.12,
+          lng: 99.71,
+          accuracy: 20,
+          placeName: "บ้านน้ำเรื่อง, จังหวัดสุโขทัย",
+          recordedAt: t(30, 18, 25)
+        },
+        {
+          id: "p1-same-name-far-a",
+          profileId: "p1",
+          name: "P.Pharan",
+          lat: 17.15,
+          lng: 99.75,
+          accuracy: 20,
+          placeName: "บ้านน้ำเรื่อง, จังหวัดสุโขทัย",
+          recordedAt: t(30, 18, 10)
+        },
+        {
           id: "p1-moved",
           profileId: "p1",
           name: "P.Pharan",
@@ -230,7 +253,7 @@ describe("location helpers and reverse geocoder", () => {
           lng: 100.2659,
           accuracy: 30,
           placeName: "เมืองพิษณุโลก, พิษณุโลก",
-          recordedAt: t(30, 18, 10)
+          recordedAt: t(30, 17, 10)
         },
         {
           id: "p1-yest",
@@ -257,7 +280,7 @@ describe("location helpers and reverse geocoder", () => {
     );
 
     expect(groups.map((g) => g.dayLabel)).toEqual(["วันนี้", "เมื่อวาน", "28 ธ.ค."]);
-    expect(groups[0].visits).toHaveLength(3);
+    expect(groups[0].visits).toHaveLength(4);
     expect(groups[0].visits[0]).toMatchObject({
       profileId: "p1",
       count: 2,
@@ -267,6 +290,11 @@ describe("location helpers and reverse geocoder", () => {
     expect(groups[0].visits[0].entries.map((e) => e.id)).toEqual(["p1-b", "p1-a"]);
     expect(groups[0].visits[1]).toMatchObject({ profileId: "p2", count: 1 });
     expect(groups[0].visits[2]).toMatchObject({
+      profileId: "p1",
+      placeName: "บ้านน้ำเรื่อง, จังหวัดสุโขทัย",
+      count: 2
+    });
+    expect(groups[0].visits[3]).toMatchObject({
       profileId: "p1",
       placeName: "เมืองพิษณุโลก, พิษณุโลก",
       count: 1
