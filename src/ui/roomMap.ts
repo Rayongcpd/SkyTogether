@@ -3,6 +3,7 @@ import "leaflet/dist/leaflet.css";
 import { formatStatusTimestampTh } from "../config/statuses";
 import {
   buildCurvedArcPoints,
+  formatClockHm,
   formatCompactPlaceLabel,
   formatDistanceTh,
   formatVisitTimeRange,
@@ -159,6 +160,7 @@ export function createRoomMapController(elements: RoomMapElements): RoomMapContr
   const openDayKeys = new Set<string>();
   const closedDayKeys = new Set<string>();
   const expandedLimitDays = new Set<string>();
+  const expandedVisitIds = new Set<string>();
   const DAY_INITIAL_ROWS = 5;
 
   function clearFocusedHistory(): void {
@@ -411,6 +413,7 @@ export function createRoomMapController(elements: RoomMapElements): RoomMapContr
         openDayKeys.clear();
         closedDayKeys.clear();
         expandedLimitDays.clear();
+        expandedVisitIds.clear();
         if (latestState) renderAll(latestState);
       });
       elements.historyFilters.appendChild(btn);
@@ -487,43 +490,83 @@ export function createRoomMapController(elements: RoomMapElements): RoomMapContr
           : dayGroup.visits.slice(0, DAY_INITIAL_ROWS);
 
         visibleVisits.forEach((visit) => {
-          const row = document.createElement("button");
-          row.type = "button";
+          const isExpanded = visit.count > 1 && expandedVisitIds.has(visit.id);
+          const wrap = document.createElement("div");
+          wrap.className = "map-history-item-wrap";
+
+          const row = document.createElement("div");
           row.className = "map-history-row";
+
+          const mainBtn = document.createElement("button");
+          mainBtn.type = "button";
+          mainBtn.className = "map-history-row-main";
 
           const time = document.createElement("time");
           time.className = "map-history-row-time";
           time.dateTime = new Date(visit.lastAt).toISOString();
           time.title = formatStatusTimestampTh(visit.lastAt).full;
           time.textContent = formatVisitTimeRange(visit.firstAt, visit.lastAt);
-          row.appendChild(time);
+          mainBtn.appendChild(time);
 
           const place = document.createElement("span");
           place.className = "map-history-row-place";
           const compactPlace = formatCompactPlaceLabel(visit.placeName);
           place.textContent = compactPlace || formatCoords(visit.lat, visit.lng);
-          row.appendChild(place);
+          mainBtn.appendChild(place);
 
-          if (visit.count > 1) {
-            const countBadge = document.createElement("span");
-            countBadge.className = "map-history-row-count";
-            countBadge.title = `เข้า ${visit.count} ครั้ง`;
-            countBadge.textContent = `×${visit.count}`;
-            row.appendChild(countBadge);
-          }
-
-          const chevron = document.createElement("span");
-          chevron.className = "map-history-go";
-          chevron.setAttribute("aria-hidden", "true");
-          chevron.textContent = "›";
-          row.appendChild(chevron);
-
-          row.addEventListener("click", () => {
+          mainBtn.addEventListener("click", () => {
             const targetEntry = visit.entries[0];
             if (targetEntry) flyToHistoryEntry(targetEntry);
           });
+          row.appendChild(mainBtn);
 
-          rowsWrap.appendChild(row);
+          if (visit.count > 1) {
+            const countBtn = document.createElement("button");
+            countBtn.type = "button";
+            countBtn.className = `map-history-row-count${isExpanded ? " expanded" : ""}`;
+            countBtn.setAttribute("aria-expanded", String(isExpanded));
+            countBtn.title = isExpanded ? "ซ่อนเวลาแต่ละครั้ง" : `ดูเวลาทั้ง ${visit.count} ครั้ง`;
+            countBtn.textContent = `×${visit.count} ${isExpanded ? "▴" : "▾"}`;
+            countBtn.addEventListener("click", () => {
+              if (expandedVisitIds.has(visit.id)) {
+                expandedVisitIds.delete(visit.id);
+              } else {
+                expandedVisitIds.add(visit.id);
+              }
+              renderHistoryList(dayGroups);
+            });
+            row.appendChild(countBtn);
+          }
+
+          const chevronBtn = document.createElement("button");
+          chevronBtn.type = "button";
+          chevronBtn.className = "map-history-go";
+          chevronBtn.setAttribute("aria-label", "ดูตำแหน่งบนแผนที่");
+          chevronBtn.textContent = "›";
+          chevronBtn.addEventListener("click", () => {
+            const targetEntry = visit.entries[0];
+            if (targetEntry) flyToHistoryEntry(targetEntry);
+          });
+          row.appendChild(chevronBtn);
+
+          wrap.appendChild(row);
+
+          if (isExpanded) {
+            const subTimes = document.createElement("div");
+            subTimes.className = "map-history-subtimes";
+            visit.entries.forEach((entry) => {
+              const chip = document.createElement("button");
+              chip.type = "button";
+              chip.className = "map-history-time-chip";
+              chip.title = formatStatusTimestampTh(entry.recordedAt).full;
+              chip.textContent = formatClockHm(entry.recordedAt);
+              chip.addEventListener("click", () => flyToHistoryEntry(entry));
+              subTimes.appendChild(chip);
+            });
+            wrap.appendChild(subTimes);
+          }
+
+          rowsWrap.appendChild(wrap);
         });
 
         if (dayGroup.visits.length > DAY_INITIAL_ROWS && !showAll) {
@@ -706,6 +749,7 @@ export function createRoomMapController(elements: RoomMapElements): RoomMapContr
       openDayKeys.clear();
       closedDayKeys.clear();
       expandedLimitDays.clear();
+      expandedVisitIds.clear();
       arcLayer?.clearLayers();
       historyDotsLayer?.clearLayers();
       memberMarkersLayer?.clearLayers();
