@@ -1775,10 +1775,12 @@ input:focus-visible {
   color: var(--gold-soft);
 }
 
-.map-distance-pill:hover {
-  background: rgba(24, 34, 56, 0.94);
-  border-color: rgba(255, 224, 150, 0.62);
-  color: var(--gold-soft);
+@media (hover: hover) and (pointer: fine) {
+  .map-distance-pill:hover {
+    background: rgba(24, 34, 56, 0.94);
+    border-color: rgba(255, 224, 150, 0.62);
+    color: var(--gold-soft);
+  }
 }
 
 .map-theme-toggle {
@@ -1805,10 +1807,12 @@ input:focus-visible {
   transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
 }
 
-.map-theme-toggle:hover {
-  background: rgba(22, 32, 54, 0.94);
-  border-color: rgba(255, 224, 150, 0.56);
-  color: var(--gold-soft);
+@media (hover: hover) and (pointer: fine) {
+  .map-theme-toggle:hover {
+    background: rgba(22, 32, 54, 0.94);
+    border-color: rgba(255, 224, 150, 0.56);
+    color: var(--gold-soft);
+  }
 }
 
 .room-map-viewport {
@@ -1839,15 +1843,37 @@ input:focus-visible {
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
 }
 
-.room-map-viewport.leaflet-container .leaflet-control-zoom a {
+.room-map-viewport.leaflet-container .leaflet-control-zoom a,
+.room-map-viewport.leaflet-container .leaflet-control-zoom a:hover,
+.room-map-viewport.leaflet-container .leaflet-control-zoom a:focus {
   background: rgba(11, 19, 36, 0.88);
   color: var(--gold-soft);
   border-bottom-color: rgba(255, 255, 255, 0.12);
+  outline: none;
+  -webkit-tap-highlight-color: transparent;
 }
 
-.room-map-viewport.leaflet-container .leaflet-control-zoom a:hover {
-  background: rgba(255, 200, 100, 0.22);
+.room-map-viewport.leaflet-container .leaflet-control-zoom a:focus-visible {
+  box-shadow: inset 0 0 0 2px rgba(255, 224, 150, 0.65);
+}
+
+.room-map-viewport.leaflet-container .leaflet-control-zoom a:active {
+  background: rgba(255, 200, 100, 0.28);
   color: #fff6de;
+}
+
+.room-map-viewport.leaflet-container .leaflet-control-zoom a.leaflet-disabled,
+.room-map-viewport.leaflet-container .leaflet-control-zoom a.leaflet-disabled:hover,
+.room-map-viewport.leaflet-container .leaflet-control-zoom a.leaflet-disabled:active {
+  background: rgba(11, 19, 36, 0.72);
+  color: rgba(255, 224, 150, 0.35);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .room-map-viewport.leaflet-container .leaflet-control-zoom a:hover:not(.leaflet-disabled) {
+    background: rgba(255, 200, 100, 0.22);
+    color: #fff6de;
+  }
 }
 
 .room-map-viewport.leaflet-container .leaflet-control-attribution {
