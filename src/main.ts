@@ -517,6 +517,7 @@ const roomMap = createRoomMapController({
   panelHistory: el.panelMapHistory,
   canvas: el.roomMapCanvas,
   distancePill: el.mapDistancePill,
+  themeToggleBtn: el.mapThemeToggleBtn,
   gpsStatus: el.mapGpsStatus,
   refreshBtn: el.refreshLocationBtn,
   fitBtn: el.fitMapBoundsBtn,

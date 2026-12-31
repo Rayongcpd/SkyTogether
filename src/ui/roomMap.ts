@@ -27,6 +27,7 @@ export interface RoomMapElements {
   panelHistory: HTMLElement;
   canvas: HTMLElement;
   distancePill: HTMLButtonElement;
+  themeToggleBtn: HTMLButtonElement;
   gpsStatus: HTMLElement;
   refreshBtn: HTMLButtonElement;
   fitBtn: HTMLButtonElement;
@@ -43,6 +44,9 @@ export interface RoomMapController {
   reset(): void;
   dispose(): void;
 }
+
+const MAP_THEME_STORAGE_KEY = "skytogether-map-theme";
+type MapTheme = "light" | "dark";
 
 const DEFAULT_CENTER: [number, number] = [13.7563, 100.5018];
 const DEFAULT_ZOOM = 6;
@@ -152,6 +156,15 @@ export function createRoomMapController(elements: RoomMapElements): RoomMapContr
   let selectedProfileId: string | null = null;
   let subView: "live" | "history" = "live";
   let arcVisible = false;
+  let mapTheme: MapTheme = "light";
+  try {
+    const savedTheme = localStorage.getItem(MAP_THEME_STORAGE_KEY);
+    if (savedTheme === "dark" || savedTheme === "light") {
+      mapTheme = savedTheme;
+    }
+  } catch {
+    // Ignore storage access errors
+  }
   let focusedHistoryEntry: LocationHistoryEntry | null = null;
   let latestState: RoomState | null = null;
   const colorMap = new Map<string, string>();
@@ -162,6 +175,32 @@ export function createRoomMapController(elements: RoomMapElements): RoomMapContr
   const expandedLimitDays = new Set<string>();
   const expandedVisitIds = new Set<string>();
   const DAY_INITIAL_ROWS = 5;
+
+  function applyMapTheme(theme: MapTheme, persist = true): void {
+    mapTheme = theme;
+    const isLight = theme === "light";
+    elements.canvas.classList.toggle("is-light", isLight);
+    elements.themeToggleBtn.textContent = isLight ? "🌙 มืด" : "☀️ สว่าง";
+    elements.themeToggleBtn.setAttribute("aria-pressed", String(!isLight));
+    elements.themeToggleBtn.title = isLight
+      ? "เปลี่ยนเป็นแผนที่โหมดมืด"
+      : "เปลี่ยนเป็นแผนที่โหมดสว่าง";
+    if (persist) {
+      try {
+        localStorage.setItem(MAP_THEME_STORAGE_KEY, theme);
+      } catch {
+        // Ignore storage write errors
+      }
+    }
+    if (latestState) {
+      renderDistanceAndArc(latestState);
+    }
+  }
+
+  applyMapTheme(mapTheme, false);
+  elements.themeToggleBtn.addEventListener("click", () => {
+    applyMapTheme(mapTheme === "light" ? "dark" : "light");
+  });
 
   function clearFocusedHistory(): void {
     focusedHistoryEntry = null;
@@ -257,16 +296,17 @@ export function createRoomMapController(elements: RoomMapElements): RoomMapContr
 
     if (arcVisible && map && arcLayer && distMeters >= 200) {
       const points = buildCurvedArcPoints(a.lat, a.lng, b.lat, b.lng);
+      const isLight = mapTheme === "light";
       L.polyline(points, {
-        color: "#ffc864",
+        color: isLight ? "#b86b00" : "#ffc864",
         weight: 5,
-        opacity: 0.16,
+        opacity: isLight ? 0.22 : 0.16,
         interactive: false
       }).addTo(arcLayer);
       L.polyline(points, {
-        color: "#ffd98a",
+        color: isLight ? "#d97706" : "#ffd98a",
         weight: 1.8,
-        opacity: 0.78,
+        opacity: isLight ? 0.88 : 0.78,
         dashArray: "5 7",
         interactive: false
       }).addTo(arcLayer);
