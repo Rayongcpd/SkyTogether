@@ -170,7 +170,7 @@ export function createSupabaseStore(options = {}) {
         let locationHistory = [];
         try {
           const historyRes = await request(
-            `/sky_location_history?room_code=eq.${encodedRoom}&select=id,profile_id,display_name,lat,lng,accuracy,place_name,recorded_at&order=recorded_at.desc&limit=100`
+            `/sky_location_history?room_code=eq.${encodedRoom}&select=id,profile_id,display_name,lat,lng,accuracy,place_name,recorded_at&order=recorded_at.desc&limit=1000`
           );
           if (historyRes.status !== 204) {
             const historyRows = await historyRes.json();

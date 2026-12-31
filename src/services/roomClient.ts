@@ -1081,7 +1081,7 @@ export class RoomClient {
             recordedAt: now
           },
           ...this.state.locationHistory
-        ].slice(0, 100);
+        ].slice(0, 1000);
         this.emitState();
         this.cb.onLocationsUpdated?.({
           locations: [...this.state.locations],
