@@ -249,7 +249,12 @@ export function createRoomMapController(elements: RoomMapElements): RoomMapContr
       center: DEFAULT_CENTER,
       zoom: DEFAULT_ZOOM,
       zoomControl: true,
-      attributionControl: true
+      attributionControl: true,
+      zoomAnimation: true,
+      fadeAnimation: true,
+      markerZoomAnimation: true,
+      inertia: true,
+      inertiaDeceleration: 2400
     });
 
     L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
@@ -391,7 +396,7 @@ export function createRoomMapController(elements: RoomMapElements): RoomMapContr
         clearFocusedHistory();
         if (!map) return;
         const nextZoom = Math.max(map.getZoom(), 14);
-        map.flyTo([loc.lat, loc.lng], nextZoom, { duration: 0.45 });
+        map.flyTo([loc.lat, loc.lng], nextZoom, { duration: 0.55, easeLinearity: 0.22 });
       });
 
       elements.memberCards.appendChild(card);
@@ -465,7 +470,7 @@ export function createRoomMapController(elements: RoomMapElements): RoomMapContr
     setSubView("live", () => {
       if (!map) return;
       const nextZoom = Math.max(map.getZoom(), 14);
-      map.flyTo([entry.lat, entry.lng], nextZoom, { duration: 0.45 });
+      map.flyTo([entry.lat, entry.lng], nextZoom, { duration: 0.55, easeLinearity: 0.22 });
     });
   }
 
@@ -706,7 +711,13 @@ export function createRoomMapController(elements: RoomMapElements): RoomMapContr
       return;
     }
     const bounds = L.latLngBounds(coords);
-    map.fitBounds(bounds, { padding: [36, 36], maxZoom: 15, animate: true });
+    map.fitBounds(bounds, {
+      padding: [36, 36],
+      maxZoom: 15,
+      animate: true,
+      duration: 0.55,
+      easeLinearity: 0.22
+    });
   }
 
   function renderAll(state: RoomState): void {

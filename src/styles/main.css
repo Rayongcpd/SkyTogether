@@ -1681,8 +1681,14 @@ input:focus-visible {
   padding: 6px 10px;
   border-radius: 999px;
   cursor: pointer;
-  transition: all 0.2s ease;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: all 0.2s ease, transform 0.14s cubic-bezier(0.22, 1, 0.36, 1);
   white-space: nowrap;
+}
+
+.map-subtab-btn:active {
+  transform: scale(0.96);
 }
 
 .map-subtab-btn.active {
@@ -1738,6 +1744,13 @@ input:focus-visible {
   font-size: 11.5px;
   border-radius: 10px;
   white-space: nowrap;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease, transform 0.14s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.map-action-btn:active {
+  transform: scale(0.95);
 }
 
 .room-map-frame {
@@ -1766,7 +1779,13 @@ input:focus-visible {
   font-size: 11px;
   font-weight: 500;
   cursor: pointer;
-  transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease, transform 0.14s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.map-distance-pill:active {
+  transform: scale(0.95);
 }
 
 .map-distance-pill.active {
@@ -1804,7 +1823,13 @@ input:focus-visible {
   font-size: 11px;
   font-weight: 500;
   cursor: pointer;
-  transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease, transform 0.14s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.map-theme-toggle:active {
+  transform: scale(0.95);
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -1824,6 +1849,7 @@ input:focus-visible {
   background: #071020;
   position: relative;
   z-index: 0;
+  transition: background-color 0.28s ease;
 }
 
 .room-map-viewport.is-light {
@@ -1832,6 +1858,7 @@ input:focus-visible {
 
 .room-map-viewport.leaflet-container .leaflet-tile-pane {
   filter: invert(100%) hue-rotate(195deg) brightness(94%) contrast(94%) saturate(85%);
+  transition: filter 0.28s ease;
 }
 
 .room-map-viewport.is-light.leaflet-container .leaflet-tile-pane {
@@ -1850,16 +1877,20 @@ input:focus-visible {
   color: var(--gold-soft);
   border-bottom-color: rgba(255, 255, 255, 0.12);
   outline: none;
+  touch-action: manipulation;
+  user-select: none;
   -webkit-tap-highlight-color: transparent;
+  transition: background-color 0.2s ease, color 0.2s ease, transform 0.14s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .room-map-viewport.leaflet-container .leaflet-control-zoom a:focus-visible {
   box-shadow: inset 0 0 0 2px rgba(255, 224, 150, 0.65);
 }
 
-.room-map-viewport.leaflet-container .leaflet-control-zoom a:active {
-  background: rgba(255, 200, 100, 0.28);
+.room-map-viewport.leaflet-container .leaflet-control-zoom a:active:not(.leaflet-disabled) {
+  background: rgba(255, 200, 100, 0.26);
   color: #fff6de;
+  transform: scale(0.92);
 }
 
 .room-map-viewport.leaflet-container .leaflet-control-zoom a.leaflet-disabled,
@@ -1867,6 +1898,7 @@ input:focus-visible {
 .room-map-viewport.leaflet-container .leaflet-control-zoom a.leaflet-disabled:active {
   background: rgba(11, 19, 36, 0.72);
   color: rgba(255, 224, 150, 0.35);
+  transform: none;
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -2060,7 +2092,13 @@ input:focus-visible {
   display: flex;
   flex-direction: column;
   gap: 3px;
-  transition: border-color 0.2s ease, background 0.2s ease;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: border-color 0.2s ease, background 0.2s ease, transform 0.14s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.map-member-card:active {
+  transform: scale(0.98);
 }
 
 .map-member-card:hover {
@@ -2314,7 +2352,13 @@ input:focus-visible {
   flex-shrink: 0;
   cursor: pointer;
   white-space: nowrap;
-  transition: background 0.18s ease, border-color 0.18s ease;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: background 0.18s ease, border-color 0.18s ease, transform 0.14s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.map-history-row-count:active {
+  transform: scale(0.94);
 }
 
 .map-history-row-count:hover,
@@ -2352,7 +2396,13 @@ input:focus-visible {
   padding: 2px 7px;
   border-radius: 999px;
   cursor: pointer;
-  transition: background 0.18s ease, border-color 0.18s ease;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: background 0.18s ease, border-color 0.18s ease, transform 0.14s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.map-history-time-chip:active {
+  transform: scale(0.94);
 }
 
 .map-history-time-chip:hover {
