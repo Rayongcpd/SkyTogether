@@ -166,7 +166,6 @@ export interface HudElements {
   roomMapCanvas: HTMLElement;
   mapDistancePill: HTMLButtonElement;
   mapThemeToggleBtn: HTMLButtonElement;
-  mapOpenGoogleBtn: HTMLAnchorElement;
   mapMemberCards: HTMLElement;
   mapHistoryFilters: HTMLElement;
   mapHistoryList: HTMLElement;
@@ -340,7 +339,6 @@ export function getHudElements(): HudElements {
     roomMapCanvas: byId("roomMapCanvas"),
     mapDistancePill: byId("mapDistancePill"),
     mapThemeToggleBtn: byId("mapThemeToggleBtn"),
-    mapOpenGoogleBtn: byId("mapOpenGoogleBtn"),
     mapMemberCards: byId("mapMemberCards"),
     mapHistoryFilters: byId("mapHistoryFilters"),
     mapHistoryList: byId("mapHistoryList"),

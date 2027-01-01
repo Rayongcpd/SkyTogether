@@ -518,7 +518,6 @@ const roomMap = createRoomMapController({
   canvas: el.roomMapCanvas,
   distancePill: el.mapDistancePill,
   themeToggleBtn: el.mapThemeToggleBtn,
-  openGoogleBtn: el.mapOpenGoogleBtn,
   gpsStatus: el.mapGpsStatus,
   refreshBtn: el.refreshLocationBtn,
   fitBtn: el.fitMapBoundsBtn,

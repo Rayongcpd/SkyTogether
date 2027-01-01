@@ -255,27 +255,6 @@ function mapGeoError(err: unknown): BrowserLocationResult {
 }
 
 /**
- * Build a keyless Google Maps URL that drops a pin at the given coordinates.
- */
-export function buildGoogleMapsPinUrl(lat: number, lng: number): string {
-  return `https://www.google.com/maps/search/?api=1&query=${lat.toFixed(6)},${lng.toFixed(6)}`;
-}
-
-/**
- * Build a keyless Google Maps URL centered on the given viewport and zoom level.
- */
-export function buildGoogleMapsViewportUrl(
-  lat: number,
-  lng: number,
-  zoom: number,
-  satellite = false
-): string {
-  const clampedZoom = Math.min(21, Math.max(1, Math.round(zoom)));
-  const basemapParam = satellite ? "&basemap=satellite" : "";
-  return `https://www.google.com/maps/@?api=1&map_action=map&center=${lat.toFixed(6)},${lng.toFixed(6)}&zoom=${clampedZoom}${basemapParam}`;
-}
-
-/**
  * Request the browser's current GPS coordinates.
  * Tries high-accuracy first and falls back once to standard accuracy on timeout/unavailable.
  */
