@@ -46,7 +46,26 @@ export interface RoomMapController {
 }
 
 const MAP_THEME_STORAGE_KEY = "skytogether-map-theme";
-type MapTheme = "light" | "dark";
+type MapTheme = "light" | "dark" | "hybrid";
+const MAP_THEME_ORDER: MapTheme[] = ["light", "dark", "hybrid"];
+
+const MAP_THEME_META: Record<MapTheme, { label: string; title: string; ariaLabel: string }> = {
+  light: {
+    label: "☀️ สว่าง",
+    title: "แตะเพื่อสลับเป็นโหมดมืด",
+    ariaLabel: "โหมดแผนที่: สว่าง แตะเพื่อสลับเป็นโหมดมืด"
+  },
+  dark: {
+    label: "🌙 มืด",
+    title: "แตะเพื่อสลับเป็นโหมดดาวเทียม (Hybrid)",
+    ariaLabel: "โหมดแผนที่: มืด แตะเพื่อสลับเป็นโหมดดาวเทียม"
+  },
+  hybrid: {
+    label: "🛰️ ดาวเทียม",
+    title: "แตะเพื่อสลับเป็นโหมดสว่าง",
+    ariaLabel: "โหมดแผนที่: ดาวเทียม แตะเพื่อสลับเป็นโหมดสว่าง"
+  }
+};
 
 const DEFAULT_CENTER: [number, number] = [13.7563, 100.5018];
 const DEFAULT_ZOOM = 6;
@@ -149,6 +168,8 @@ function buildHistoryPopupHtml(entry: LocationHistoryEntry, isSelf: boolean): st
 export function createRoomMapController(elements: RoomMapElements): RoomMapController {
   const weatherClient = createWeatherClient();
   let map: L.Map | null = null;
+  let osmTileLayer: L.TileLayer | null = null;
+  let hybridTileGroup: L.LayerGroup | null = null;
   let arcLayer: L.LayerGroup | null = null;
   let historyDotsLayer: L.LayerGroup | null = null;
   let memberMarkersLayer: L.LayerGroup | null = null;
@@ -159,7 +180,7 @@ export function createRoomMapController(elements: RoomMapElements): RoomMapContr
   let mapTheme: MapTheme = "light";
   try {
     const savedTheme = localStorage.getItem(MAP_THEME_STORAGE_KEY);
-    if (savedTheme === "dark" || savedTheme === "light") {
+    if (savedTheme === "dark" || savedTheme === "light" || savedTheme === "hybrid") {
       mapTheme = savedTheme;
     }
   } catch {
@@ -176,15 +197,70 @@ export function createRoomMapController(elements: RoomMapElements): RoomMapContr
   const expandedVisitIds = new Set<string>();
   const DAY_INITIAL_ROWS = 5;
 
+  function syncTileLayers(): void {
+    if (!map) return;
+    if (mapTheme === "hybrid") {
+      if (osmTileLayer && map.hasLayer(osmTileLayer)) {
+        map.removeLayer(osmTileLayer);
+      }
+      if (!hybridTileGroup) {
+        hybridTileGroup = L.layerGroup([
+          L.tileLayer(
+            "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+            {
+              maxZoom: 19,
+              attribution: 'Tiles &copy; <a href="https://www.esri.com/" target="_blank" rel="noopener">Esri</a>'
+            }
+          ),
+          L.tileLayer(
+            "https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}",
+            {
+              maxZoom: 19,
+              opacity: 0.78
+            }
+          ),
+          L.tileLayer(
+            "https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}",
+            {
+              maxZoom: 19,
+              opacity: 0.95
+            }
+          )
+        ]);
+      }
+      if (!map.hasLayer(hybridTileGroup)) {
+        hybridTileGroup.addTo(map);
+      }
+      return;
+    }
+
+    if (hybridTileGroup && map.hasLayer(hybridTileGroup)) {
+      map.removeLayer(hybridTileGroup);
+    }
+    if (!osmTileLayer) {
+      osmTileLayer = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        maxZoom: 19,
+        className: "sky-osm-tiles",
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>'
+      });
+    }
+    if (!map.hasLayer(osmTileLayer)) {
+      osmTileLayer.addTo(map);
+    }
+  }
+
   function applyMapTheme(theme: MapTheme, persist = true): void {
     mapTheme = theme;
-    const isLight = theme === "light";
-    elements.canvas.classList.toggle("is-light", isLight);
-    elements.themeToggleBtn.textContent = isLight ? "🌙 มืด" : "☀️ สว่าง";
-    elements.themeToggleBtn.setAttribute("aria-pressed", String(!isLight));
-    elements.themeToggleBtn.title = isLight
-      ? "เปลี่ยนเป็นแผนที่โหมดมืด"
-      : "เปลี่ยนเป็นแผนที่โหมดสว่าง";
+    const meta = MAP_THEME_META[theme];
+    elements.canvas.classList.toggle("is-light", theme === "light");
+    elements.canvas.classList.toggle("is-dark", theme === "dark");
+    elements.canvas.classList.toggle("is-hybrid", theme === "hybrid");
+    elements.themeToggleBtn.textContent = meta.label;
+    elements.themeToggleBtn.dataset.theme = theme;
+    elements.themeToggleBtn.setAttribute("aria-label", meta.ariaLabel);
+    elements.themeToggleBtn.removeAttribute("aria-pressed");
+    elements.themeToggleBtn.title = meta.title;
+    syncTileLayers();
     if (persist) {
       try {
         localStorage.setItem(MAP_THEME_STORAGE_KEY, theme);
@@ -199,7 +275,8 @@ export function createRoomMapController(elements: RoomMapElements): RoomMapContr
 
   applyMapTheme(mapTheme, false);
   elements.themeToggleBtn.addEventListener("click", () => {
-    applyMapTheme(mapTheme === "light" ? "dark" : "light");
+    const nextIndex = (MAP_THEME_ORDER.indexOf(mapTheme) + 1) % MAP_THEME_ORDER.length;
+    applyMapTheme(MAP_THEME_ORDER[nextIndex]);
   });
 
   function clearFocusedHistory(): void {
@@ -257,11 +334,7 @@ export function createRoomMapController(elements: RoomMapElements): RoomMapContr
       inertiaDeceleration: 2400
     });
 
-    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      maxZoom: 19,
-      className: "sky-osm-tiles",
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>'
-    }).addTo(map);
+    syncTileLayers();
 
     arcLayer = L.layerGroup().addTo(map);
     historyDotsLayer = L.layerGroup().addTo(map);
@@ -825,6 +898,8 @@ export function createRoomMapController(elements: RoomMapElements): RoomMapContr
         map.remove();
         map = null;
       }
+      osmTileLayer = null;
+      hybridTileGroup = null;
       arcLayer = null;
       historyDotsLayer = null;
       memberMarkersLayer = null;

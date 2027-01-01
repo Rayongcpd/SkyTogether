@@ -1856,13 +1856,17 @@ input:focus-visible {
   background: #e8e4dc;
 }
 
+.room-map-viewport.is-hybrid {
+  background: #0b1626;
+}
+
 .room-map-viewport.leaflet-container .leaflet-tile-pane {
-  filter: invert(100%) hue-rotate(195deg) brightness(94%) contrast(94%) saturate(85%);
+  filter: none;
   transition: filter 0.28s ease;
 }
 
-.room-map-viewport.is-light.leaflet-container .leaflet-tile-pane {
-  filter: none;
+.room-map-viewport.is-dark.leaflet-container .leaflet-tile-pane {
+  filter: invert(100%) hue-rotate(195deg) brightness(94%) contrast(94%) saturate(85%);
 }
 
 .room-map-viewport.leaflet-container .leaflet-control-zoom {
