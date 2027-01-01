@@ -209,6 +209,7 @@ export function createRoomMapController(elements: RoomMapElements): RoomMapContr
             "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
             {
               maxZoom: 19,
+              maxNativeZoom: 17,
               attribution: 'Tiles &copy; <a href="https://www.esri.com/" target="_blank" rel="noopener">Esri</a>'
             }
           ),
