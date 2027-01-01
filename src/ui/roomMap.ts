@@ -3,6 +3,8 @@ import "leaflet/dist/leaflet.css";
 import { formatStatusTimestampTh } from "../config/statuses";
 import {
   buildCurvedArcPoints,
+  buildGoogleMapsPinUrl,
+  buildGoogleMapsViewportUrl,
   formatClockHm,
   formatCompactPlaceLabel,
   formatDistanceTh,
@@ -28,6 +30,7 @@ export interface RoomMapElements {
   canvas: HTMLElement;
   distancePill: HTMLButtonElement;
   themeToggleBtn: HTMLButtonElement;
+  openGoogleBtn: HTMLAnchorElement;
   gpsStatus: HTMLElement;
   refreshBtn: HTMLButtonElement;
   fitBtn: HTMLButtonElement;
@@ -114,6 +117,18 @@ function getProfileColor(
   return color;
 }
 
+const GOOGLE_MAPS_PIN_SVG =
+  '<svg width="13" height="13" viewBox="0 0 24 24" aria-hidden="true">' +
+  '<path fill="#ea4335" d="M12 2.5C8.41 2.5 5.5 5.41 5.5 9c0 4.88 6.5 12.5 6.5 12.5S18.5 13.88 18.5 9c0-3.59-2.91-6.5-6.5-6.5z"/>' +
+  '<circle cx="12" cy="9" r="2.5" fill="#ffffff"/>' +
+  "</svg>";
+
+function buildGoogleMapsLinkHtml(lat: number, lng: number, label: string): string {
+  const url = escapeHtml(buildGoogleMapsPinUrl(lat, lng));
+  const safeLabel = escapeHtml(label);
+  return `<a class="map-gmaps-link" href="${url}" target="_blank" rel="noopener noreferrer" aria-label="${safeLabel}" title="เปิดใน Google Maps">${GOOGLE_MAPS_PIN_SVG}</a>`;
+}
+
 function buildMemberPopupHtml(
   loc: MemberLocation,
   status: MemberStatus | undefined,
@@ -134,6 +149,11 @@ function buildMemberPopupHtml(
     typeof loc.accuracy === "number" && loc.accuracy > 0
       ? `<span class="sky-popup-acc">±${Math.round(loc.accuracy)} ม.</span>`
       : "";
+  const gmapsLink = buildGoogleMapsLinkHtml(
+    loc.lat,
+    loc.lng,
+    `เปิดตำแหน่งของ ${loc.name} ใน Google Maps`
+  );
   return `
     <div class="sky-popup">
       <div class="sky-popup-head">
@@ -143,7 +163,7 @@ function buildMemberPopupHtml(
       ${statusLine}
       <div class="sky-popup-place">📍 ${place}</div>
       ${weatherLine}
-      <div class="sky-popup-meta">${timeText}${accuracyLine}</div>
+      <div class="sky-popup-meta"><span>${timeText}</span><span class="sky-popup-meta-right">${accuracyLine}${gmapsLink}</span></div>
     </div>
   `;
 }
@@ -153,6 +173,11 @@ function buildHistoryPopupHtml(entry: LocationHistoryEntry, isSelf: boolean): st
   const place = escapeHtml(entry.placeName || formatCoords(entry.lat, entry.lng));
   const formatted = formatStatusTimestampTh(entry.recordedAt);
   const fullTime = escapeHtml(formatted.full || formatted.primary);
+  const gmapsLink = buildGoogleMapsLinkHtml(
+    entry.lat,
+    entry.lng,
+    `เปิดประวัติตำแหน่งของ ${entry.name} ใน Google Maps`
+  );
   return `
     <div class="sky-popup">
       <div class="sky-popup-head">
@@ -160,7 +185,7 @@ function buildHistoryPopupHtml(entry: LocationHistoryEntry, isSelf: boolean): st
         <span class="sky-popup-pill history">ประวัติ</span>
       </div>
       <div class="sky-popup-place">📍 ${place}</div>
-      <div class="sky-popup-meta">${fullTime}</div>
+      <div class="sky-popup-meta"><span>${fullTime}</span>${gmapsLink}</div>
     </div>
   `;
 }
@@ -250,6 +275,32 @@ export function createRoomMapController(elements: RoomMapElements): RoomMapContr
     }
   }
 
+  function syncOpenGoogleHref(): void {
+    if (focusedHistoryEntry) {
+      elements.openGoogleBtn.href = buildGoogleMapsPinUrl(
+        focusedHistoryEntry.lat,
+        focusedHistoryEntry.lng
+      );
+      return;
+    }
+    if (map) {
+      const center = map.getCenter();
+      elements.openGoogleBtn.href = buildGoogleMapsViewportUrl(
+        center.lat,
+        center.lng,
+        map.getZoom(),
+        mapTheme === "hybrid"
+      );
+      return;
+    }
+    elements.openGoogleBtn.href = buildGoogleMapsViewportUrl(
+      DEFAULT_CENTER[0],
+      DEFAULT_CENTER[1],
+      DEFAULT_ZOOM,
+      mapTheme === "hybrid"
+    );
+  }
+
   function applyMapTheme(theme: MapTheme, persist = true): void {
     mapTheme = theme;
     const meta = MAP_THEME_META[theme];
@@ -262,6 +313,7 @@ export function createRoomMapController(elements: RoomMapElements): RoomMapContr
     elements.themeToggleBtn.removeAttribute("aria-pressed");
     elements.themeToggleBtn.title = meta.title;
     syncTileLayers();
+    syncOpenGoogleHref();
     if (persist) {
       try {
         localStorage.setItem(MAP_THEME_STORAGE_KEY, theme);
@@ -279,12 +331,14 @@ export function createRoomMapController(elements: RoomMapElements): RoomMapContr
     const nextIndex = (MAP_THEME_ORDER.indexOf(mapTheme) + 1) % MAP_THEME_ORDER.length;
     applyMapTheme(MAP_THEME_ORDER[nextIndex]);
   });
+  elements.openGoogleBtn.addEventListener("click", syncOpenGoogleHref);
 
   function clearFocusedHistory(): void {
     focusedHistoryEntry = null;
     historyDotsLayer?.clearLayers();
     historyMarkerMap.clear();
     map?.closePopup();
+    syncOpenGoogleHref();
   }
 
   function setSubView(view: "live" | "history", onLiveReady?: () => void): void {
@@ -340,6 +394,8 @@ export function createRoomMapController(elements: RoomMapElements): RoomMapContr
     arcLayer = L.layerGroup().addTo(map);
     historyDotsLayer = L.layerGroup().addTo(map);
     memberMarkersLayer = L.layerGroup().addTo(map);
+    map.on("moveend zoomend", syncOpenGoogleHref);
+    syncOpenGoogleHref();
     return map;
   }
 
@@ -425,8 +481,9 @@ export function createRoomMapController(elements: RoomMapElements): RoomMapContr
       const isSelf = Boolean(state.profileId && loc.profileId === state.profileId);
       const color = getProfileColor(loc.profileId, state.profileId, colorMap);
 
-      const card = document.createElement("button");
-      card.type = "button";
+      const card = document.createElement("div");
+      card.setAttribute("role", "button");
+      card.tabIndex = 0;
       card.className = `map-member-card${isSelf ? " is-self" : ""}${loc.online ? " is-online" : ""}`;
 
       const top = document.createElement("div");
@@ -452,9 +509,27 @@ export function createRoomMapController(elements: RoomMapElements): RoomMapContr
       place.textContent = loc.placeName || formatCoords(loc.lat, loc.lng);
 
       const weather = weatherClient.getCached(loc.lat, loc.lng);
+      const foot = document.createElement("div");
+      foot.className = "map-member-foot";
+
       const time = document.createElement("div");
       time.className = "map-member-time";
       time.textContent = formatShortTime(loc.updatedAt);
+
+      const gmapsLink = document.createElement("a");
+      gmapsLink.className = "map-gmaps-link";
+      gmapsLink.href = buildGoogleMapsPinUrl(loc.lat, loc.lng);
+      gmapsLink.target = "_blank";
+      gmapsLink.rel = "noopener noreferrer";
+      gmapsLink.setAttribute("aria-label", `เปิดตำแหน่งของ ${loc.name} ใน Google Maps`);
+      gmapsLink.title = "เปิดใน Google Maps";
+      gmapsLink.innerHTML = GOOGLE_MAPS_PIN_SVG;
+      gmapsLink.addEventListener("click", (e) => {
+        e.stopPropagation();
+      });
+
+      foot.appendChild(time);
+      foot.appendChild(gmapsLink);
 
       card.appendChild(top);
       card.appendChild(place);
@@ -464,13 +539,22 @@ export function createRoomMapController(elements: RoomMapElements): RoomMapContr
         weatherEl.textContent = formatWeatherBadgeTh(weather);
         card.appendChild(weatherEl);
       }
-      card.appendChild(time);
+      card.appendChild(foot);
 
-      card.addEventListener("click", () => {
+      const focusMember = (): void => {
         clearFocusedHistory();
         if (!map) return;
         const nextZoom = Math.max(map.getZoom(), 14);
         map.flyTo([loc.lat, loc.lng], nextZoom, { duration: 0.55, easeLinearity: 0.22 });
+      };
+
+      card.addEventListener("click", focusMember);
+      card.addEventListener("keydown", (e) => {
+        if ((e.target as HTMLElement | null)?.closest(".map-gmaps-link")) return;
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          focusMember();
+        }
       });
 
       elements.memberCards.appendChild(card);
@@ -541,6 +625,7 @@ export function createRoomMapController(elements: RoomMapElements): RoomMapContr
 
   function flyToHistoryEntry(entry: LocationHistoryEntry): void {
     focusedHistoryEntry = entry;
+    syncOpenGoogleHref();
     setSubView("live", () => {
       if (!map) return;
       const nextZoom = Math.max(map.getZoom(), 14);

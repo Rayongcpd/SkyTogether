@@ -3,6 +3,8 @@ import { describe, expect, it, vi } from "vitest";
 import { createReverseGeocoder, formatPlaceNameFromBigDataCloud, formatPlaceNameFromNominatim } from "../server/geocode.mjs";
 import {
   buildCurvedArcPoints,
+  buildGoogleMapsPinUrl,
+  buildGoogleMapsViewportUrl,
   formatCompactPlaceLabel,
   formatDistanceTh,
   formatVisitTimeRange,
@@ -299,5 +301,23 @@ describe("location helpers and reverse geocoder", () => {
       placeName: "เมืองพิษณุโลก, พิษณุโลก",
       count: 1
     });
+  });
+
+  it("builds keyless Google Maps pin and viewport URLs", () => {
+    expect(buildGoogleMapsPinUrl(17.0061234, 99.8269876)).toBe(
+      "https://www.google.com/maps/search/?api=1&query=17.006123,99.826988"
+    );
+
+    expect(buildGoogleMapsViewportUrl(13.7563, 100.5018, 14.4)).toBe(
+      "https://www.google.com/maps/@?api=1&map_action=map&center=13.756300,100.501800&zoom=14"
+    );
+
+    expect(buildGoogleMapsViewportUrl(13.7563, 100.5018, 25, true)).toBe(
+      "https://www.google.com/maps/@?api=1&map_action=map&center=13.756300,100.501800&zoom=21&basemap=satellite"
+    );
+
+    expect(buildGoogleMapsViewportUrl(13.7563, 100.5018, 0, false)).toBe(
+      "https://www.google.com/maps/@?api=1&map_action=map&center=13.756300,100.501800&zoom=1"
+    );
   });
 });
