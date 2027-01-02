@@ -161,6 +161,8 @@ let selectedShape: FireworkShape = "random";
 let selectedPalette: PaletteId = "mix";
 let selectedLanternTint: LanternTint = "gold";
 let clearLanternsConfirmTimer: number | null = null;
+let lanternStylePickerOpen = false;
+let lastLanternSendAt = 0;
 let currentKbOffset = 0;
 let lanternSheetPressHoldUntil = 0;
 let kbHoldTimer: number | null = null;
@@ -172,26 +174,30 @@ function isCompactMobile(): boolean {
   );
 }
 
+function setLanternStylePickerOpen(open: boolean): void {
+  const effectiveOpen = Boolean(roomClient.getState().isSpecial) && open;
+  lanternStylePickerOpen = effectiveOpen;
+  el.lanternPopover.classList.toggle("style-picker-open", effectiveOpen);
+  el.lanternStyleTriggerBtn.classList.toggle("active", effectiveOpen);
+  el.lanternStyleTriggerBtn.setAttribute("aria-expanded", String(effectiveOpen));
+}
+
 function syncLanternComposeUI(): void {
   const raw = el.lanternInput.value;
   const len = raw.length;
   el.lanternCharCount.textContent = `${len}/48`;
   el.lanternCharCount.classList.toggle("near-limit", len >= 40);
   el.sendLanternBtn.disabled = raw.trim().length === 0;
-  el.lanternTintName.textContent = LANTERN_TINT_LABELS[selectedLanternTint];
-}
-
-function setLanternSheetTab(tab: "compose" | "saved"): void {
-  const isSpecial = Boolean(roomClient.getState().isSpecial);
-  const useSaved = isSpecial && tab === "saved";
-  el.tabLanternCompose.classList.toggle("active", !useSaved);
-  el.tabLanternCompose.setAttribute("aria-selected", String(!useSaved));
-  el.tabLanternSaved.classList.toggle("active", useSaved);
-  el.tabLanternSaved.setAttribute("aria-selected", String(useSaved));
-  el.panelLanternCompose.style.display = useSaved ? "none" : "flex";
-  el.savedLanternsSection.style.display = useSaved ? "flex" : "none";
-  if (!useSaved) {
-    resetClearLanternsConfirm();
+  const tintLabel = LANTERN_TINT_LABELS[selectedLanternTint];
+  el.lanternTintName.textContent = tintLabel;
+  el.lanternStyleTriggerBtn.dataset.tint = selectedLanternTint;
+  el.lanternStyleTriggerBtn.title = `แบบโคม: ${tintLabel}`;
+  const activeSvg = el.lanternStyleArea.querySelector<SVGElement>(
+    `.lantern-style-btn[data-tint="${selectedLanternTint}"] .lantern-style-icon`
+  );
+  if (activeSvg) {
+    el.lanternStyleTriggerIcon.innerHTML = "";
+    el.lanternStyleTriggerIcon.appendChild(activeSvg.cloneNode(true));
   }
 }
 
@@ -204,14 +210,17 @@ function resetClearLanternsConfirm(): void {
   el.clearLanternsBtn.textContent = "ล้างทั้งหมด";
 }
 
-function setLanternSheetOpen(open: boolean, tab?: "compose" | "saved"): void {
+function setLanternSheetOpen(open: boolean): void {
+  const isSpecial = Boolean(roomClient.getState().isSpecial);
+  el.lanternPopover.classList.toggle("has-history", isSpecial);
   el.lanternPopover.classList.toggle("open", open);
   el.lanternBackdrop.classList.toggle("open", open);
   el.lanternBtn.classList.toggle("active", open);
+  setLanternStylePickerOpen(false);
   if (open) {
     syncLanternComposeUI();
-    setLanternSheetTab(tab ?? "compose");
-    if (!isCompactMobile() && (tab ?? "compose") === "compose") {
+    el.savedLanternsList.scrollTop = 0;
+    if (!isCompactMobile()) {
       el.lanternInput.focus();
     }
   } else {
@@ -824,7 +833,8 @@ const roomClient = new RoomClient(
         } else {
           showToast(el, "โคมนี้ยังไม่ได้ลอยขึ้นมาบนท้องฟ้า");
         }
-      }
+      },
+      getMyName()
     );
     if (isSpecial && initial && !hasShownInitialLanternToast && saved.length > 0) {
       hasShownInitialLanternToast = true;
@@ -1724,14 +1734,18 @@ el.lanternBtn.addEventListener("click", () => {
   const willOpen = !el.lanternPopover.classList.contains("open");
   closeAllPopovers();
   if (willOpen) {
-    setLanternSheetOpen(true, "compose");
+    setLanternSheetOpen(true);
   }
 });
 
 el.closeLanternBtn.addEventListener("click", () => setLanternSheetOpen(false));
 el.lanternBackdrop.addEventListener("click", () => setLanternSheetOpen(false));
-el.tabLanternCompose.addEventListener("click", () => setLanternSheetTab("compose"));
-el.tabLanternSaved.addEventListener("click", () => setLanternSheetTab("saved"));
+el.lanternStyleTriggerBtn.addEventListener("mousedown", (e) => {
+  e.preventDefault();
+});
+el.lanternStyleTriggerBtn.addEventListener("click", () => {
+  setLanternStylePickerOpen(!lanternStylePickerOpen);
+});
 
 el.showStudioBtn.addEventListener("click", () => {
   const willOpen = !el.showStudioPopover.classList.contains("open");
@@ -1815,6 +1829,9 @@ el.studioCountdownBtn.addEventListener("click", () => startCountdown(5, selected
 bindLanternTintSelector((tint) => {
   selectedLanternTint = tint;
   syncLanternComposeUI();
+  if (lanternStylePickerOpen) {
+    setLanternStylePickerOpen(false);
+  }
 });
 
 function getMyName(): string {
@@ -1825,9 +1842,11 @@ function handleSendLantern(): void {
   if (!el.lanternPopover.classList.contains("open")) return;
   const text = el.lanternInput.value.trim();
   if (!text) {
+    if (performance.now() - lastLanternSendAt < 350) return;
     showToast(el, "พิมพ์ข้อความสั้นๆ ก่อนปล่อยโคมนะ");
     return;
   }
+  lastLanternSendAt = performance.now();
   const roomState = roomClient.getState();
   const isSpecial = Boolean(roomState.isSpecial);
   const sender = roomState.code ? getMyName() : "";
@@ -1842,9 +1861,11 @@ function handleSendLantern(): void {
   }
   el.lanternInput.value = "";
   syncLanternComposeUI();
-  setLanternSheetOpen(false);
+  setLanternStylePickerOpen(false);
   if (isSpecial) {
-    showToast(el, "ปล่อยโคมและฝากข้อความไว้ให้เพื่อนเห็นแล้ว ✨");
+    el.savedLanternsList.scrollTop = 0;
+  } else {
+    setLanternSheetOpen(false);
   }
 }
 
@@ -1928,6 +1949,9 @@ el.lanternInput.addEventListener("input", syncLanternComposeUI);
 el.lanternInput.addEventListener("change", syncLanternComposeUI);
 el.lanternInput.addEventListener("compositionend", syncLanternComposeUI);
 el.lanternInput.addEventListener("focus", () => {
+  if (lanternStylePickerOpen) {
+    setLanternStylePickerOpen(false);
+  }
   el.stage.classList.add("lantern-input-focused");
   updateKeyboardOffset();
   window.setTimeout(() => updateKeyboardOffset(), 120);
@@ -2258,7 +2282,7 @@ window.addEventListener("keydown", (e) => {
       const willOpen = !el.lanternPopover.classList.contains("open");
       closeAllPopovers();
       if (willOpen) {
-        setLanternSheetOpen(true, "compose");
+        setLanternSheetOpen(true);
       }
       break;
     }

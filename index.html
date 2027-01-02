@@ -127,24 +127,30 @@
     <!-- Wish Lantern Popover / Mobile Bottom Sheet -->
     <div class="popover lantern-sheet" id="lanternPopover" role="dialog" aria-label="ปล่อยโคมข้อความขึ้นท้องฟ้า">
       <div class="sheet-handle" aria-hidden="true"></div>
-      <div class="popover-title">
-        <span>ปล่อยโคมข้อความขึ้นท้องฟ้า</span>
-        <button type="button" class="btn-ghost" id="closeLanternBtn" style="padding:3px 10px;font-size:11.5px;">ปิด</button>
+      <div class="popover-title lantern-sheet-header">
+        <span class="lantern-sheet-title-group">
+          <span id="lanternSheetTitle">ปล่อยโคมข้อความขึ้นท้องฟ้า</span>
+          <span class="lantern-sheet-count" id="lanternSheetCount" style="display:none;">0</span>
+        </span>
+        <div class="lantern-header-actions">
+          <button type="button" class="text-link-btn" id="clearLanternsBtn" style="display:none;">ล้างทั้งหมด</button>
+          <button type="button" class="btn-ghost" id="closeLanternBtn" style="padding:3px 10px;font-size:11.5px;">ปิด</button>
+        </div>
       </div>
 
-      <div class="modal-tabs lantern-tabs" id="lanternTabs" role="tablist" aria-label="โหมดโคมข้อความ" style="display:none;">
-        <button type="button" class="tab-btn active" id="tabLanternCompose" role="tab" aria-selected="true" aria-controls="panelLanternCompose">ปล่อยโคม</button>
-        <button type="button" class="tab-btn" id="tabLanternSaved" role="tab" aria-selected="false" aria-controls="savedLanternsSection">ที่ฝากไว้ <span id="lanternSavedTabCount">(0)</span></button>
+      <div class="saved-lanterns-section" id="savedLanternsSection" aria-label="ประวัติโคมข้อความ" style="display:none;">
+        <div class="saved-lanterns-list" id="savedLanternsList">
+          <div class="saved-empty">ยังไม่มีโคมข้อความฝากไว้</div>
+        </div>
       </div>
 
-      <div class="lantern-panel" id="panelLanternCompose" role="tabpanel" aria-labelledby="tabLanternCompose">
-        <div class="lantern-style-area">
-          <div class="lantern-style-header">
-            <span class="tint-label">แบบโคม:</span>
-            <span class="tint-name-pill" id="lanternTintName">ยี่เป็งทอง</span>
-          </div>
+      <div class="lantern-style-area" id="lanternStyleArea">
+        <div class="lantern-style-header">
+          <span class="tint-label">แบบโคม:</span>
+          <span class="tint-name-pill" id="lanternTintName">ยี่เป็งทอง</span>
+        </div>
 
-          <div class="lantern-style-grid" id="lanternStyleGrid" role="group" aria-label="เลือกแบบโคมลอย">
+        <div class="lantern-style-grid" id="lanternStyleGrid" role="group" aria-label="เลือกแบบโคมลอย">
           <button type="button" class="lantern-style-btn active" data-tint="gold" aria-pressed="true" title="ยี่เป็งทอง">
             <svg class="lantern-style-icon" viewBox="0 0 28 28" aria-hidden="true">
               <path d="M9 5Q14 2 19 5C23 10 22 17 19 22H9C6 17 5 10 9 5Z" fill="#ffd98a" stroke="#f59d3d" stroke-width="1.4"/>
@@ -229,30 +235,22 @@
             </svg>
             <span class="lantern-style-label">ฉลาม</span>
           </button>
-          </div>
-        </div>
-
-        <form class="lantern-compose-form" id="lanternForm" novalidate>
-          <div class="lantern-input-wrap">
-            <input type="text" id="lanternInput" class="glass-input lantern-input" maxlength="48" enterkeyhint="send" autocomplete="off" placeholder="พิมพ์ข้อความสั้นๆ ที่อยากฝากฟ้า..." />
-            <span class="char-counter" id="lanternCharCount">0/48</span>
-          </div>
-          <button type="submit" class="btn-gold lantern-send-btn" id="sendLanternBtn" disabled>
-            <span class="lantern-send-full">ปล่อยโคมลอย ✨</span>
-            <span class="lantern-send-compact">ปล่อยโคม ✨</span>
-          </button>
-        </form>
-      </div>
-
-      <div class="saved-lanterns-section" id="savedLanternsSection" role="tabpanel" aria-labelledby="tabLanternSaved" style="display:none;">
-        <div class="saved-lanterns-header">
-          <span id="savedLanternsTitle">โคมข้อความที่ฝากไว้ (0)</span>
-          <button type="button" class="text-link-btn" id="clearLanternsBtn" style="display:none;">ล้างทั้งหมด</button>
-        </div>
-        <div class="saved-lanterns-list" id="savedLanternsList">
-          <div class="saved-empty">ยังไม่มีโคมข้อความฝากไว้</div>
         </div>
       </div>
+
+      <form class="lantern-compose-form" id="lanternForm" novalidate>
+        <button type="button" class="lantern-style-trigger" id="lanternStyleTriggerBtn" data-tint="gold" title="แบบโคม: ยี่เป็งทอง" aria-label="เปลี่ยนแบบโคม" aria-expanded="false" aria-controls="lanternStyleArea">
+          <span class="lantern-style-trigger-icon" id="lanternStyleTriggerIcon" aria-hidden="true"></span>
+        </button>
+        <div class="lantern-input-wrap">
+          <input type="text" id="lanternInput" class="glass-input lantern-input" maxlength="48" enterkeyhint="send" autocomplete="off" placeholder="พิมพ์ข้อความสั้นๆ ที่อยากฝากฟ้า..." />
+          <span class="char-counter" id="lanternCharCount">0/48</span>
+        </div>
+        <button type="submit" class="btn-gold lantern-send-btn" id="sendLanternBtn" disabled>
+          <span class="lantern-send-full">ปล่อยโคมลอย ✨</span>
+          <span class="lantern-send-compact">ส่ง ✨</span>
+        </button>
+      </form>
     </div>
 
     <!-- Show Studio Popover (Text Fireworks, Presets, Synced Countdown) -->

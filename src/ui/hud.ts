@@ -84,11 +84,11 @@ export interface HudElements {
   lanternCountBadge: HTMLElement;
   lanternBackdrop: HTMLElement;
   lanternPopover: HTMLElement;
-  lanternTabs: HTMLElement;
-  tabLanternCompose: HTMLButtonElement;
-  tabLanternSaved: HTMLButtonElement;
-  lanternSavedTabCount: HTMLElement;
-  panelLanternCompose: HTMLElement;
+  lanternSheetTitle: HTMLElement;
+  lanternSheetCount: HTMLElement;
+  lanternStyleArea: HTMLElement;
+  lanternStyleTriggerBtn: HTMLButtonElement;
+  lanternStyleTriggerIcon: HTMLElement;
   lanternTintName: HTMLElement;
   lanternCharCount: HTMLElement;
   moreMenuBtn: HTMLButtonElement;
@@ -102,7 +102,6 @@ export interface HudElements {
   lanternForm: HTMLFormElement;
   sendLanternBtn: HTMLButtonElement;
   savedLanternsSection: HTMLElement;
-  savedLanternsTitle: HTMLElement;
   savedLanternsList: HTMLElement;
   clearLanternsBtn: HTMLButtonElement;
   showStudioBtn: HTMLButtonElement;
@@ -258,11 +257,11 @@ export function getHudElements(): HudElements {
     lanternCountBadge: byId("lanternCountBadge"),
     lanternBackdrop: byId("lanternBackdrop"),
     lanternPopover: byId("lanternPopover"),
-    lanternTabs: byId("lanternTabs"),
-    tabLanternCompose: byId("tabLanternCompose"),
-    tabLanternSaved: byId("tabLanternSaved"),
-    lanternSavedTabCount: byId("lanternSavedTabCount"),
-    panelLanternCompose: byId("panelLanternCompose"),
+    lanternSheetTitle: byId("lanternSheetTitle"),
+    lanternSheetCount: byId("lanternSheetCount"),
+    lanternStyleArea: byId("lanternStyleArea"),
+    lanternStyleTriggerBtn: byId("lanternStyleTriggerBtn"),
+    lanternStyleTriggerIcon: byId("lanternStyleTriggerIcon"),
     lanternTintName: byId("lanternTintName"),
     lanternCharCount: byId("lanternCharCount"),
     moreMenuBtn: byId("moreMenuBtn"),
@@ -276,7 +275,6 @@ export function getHudElements(): HudElements {
     lanternForm: byId("lanternForm"),
     sendLanternBtn: byId("sendLanternBtn"),
     savedLanternsSection: byId("savedLanternsSection"),
-    savedLanternsTitle: byId("savedLanternsTitle"),
     savedLanternsList: byId("savedLanternsList"),
     clearLanternsBtn: byId("clearLanternsBtn"),
     showStudioBtn: byId("showStudioBtn"),
@@ -853,19 +851,19 @@ export function renderSavedLanterns(
   lanterns: SavedLantern[],
   isSpecial: boolean,
   onDelete: (id: string) => void,
-  onSelect?: (id: string) => void
+  onSelect?: (id: string) => void,
+  currentSenderName?: string
 ): void {
-  el.lanternTabs.style.display = isSpecial ? "grid" : "none";
-  el.lanternSavedTabCount.textContent = `(${lanterns.length})`;
+  el.lanternPopover.classList.toggle("has-history", isSpecial);
   if (!isSpecial) {
-    el.savedLanternsSection.style.display = "none";
-    el.panelLanternCompose.style.display = "flex";
-    el.tabLanternCompose.classList.add("active");
-    el.tabLanternCompose.setAttribute("aria-selected", "true");
-    el.tabLanternSaved.classList.remove("active");
-    el.tabLanternSaved.setAttribute("aria-selected", "false");
+    el.lanternPopover.classList.remove("style-picker-open");
+    el.lanternStyleTriggerBtn.classList.remove("active");
+    el.lanternStyleTriggerBtn.setAttribute("aria-expanded", "false");
   }
-  el.savedLanternsTitle.textContent = `โคมข้อความที่ฝากไว้ (${lanterns.length})`;
+  el.lanternSheetTitle.textContent = isSpecial ? "โคมข้อความ" : "ปล่อยโคมข้อความขึ้นท้องฟ้า";
+  el.lanternSheetCount.textContent = String(lanterns.length);
+  el.lanternSheetCount.style.display = isSpecial && lanterns.length > 0 ? "inline-flex" : "none";
+  el.savedLanternsSection.style.display = isSpecial ? "flex" : "none";
   el.lanternBtnLabel.textContent = "ปล่อยโคม";
   el.lanternCountBadge.textContent = String(lanterns.length);
   el.lanternCountBadge.style.display = isSpecial && lanterns.length > 0 ? "inline-flex" : "none";
@@ -873,6 +871,7 @@ export function renderSavedLanterns(
   el.clearLanternsBtn.classList.remove("confirming");
   el.clearLanternsBtn.textContent = "ล้างทั้งหมด";
 
+  const wasNearTop = el.savedLanternsList.scrollTop < 48;
   el.savedLanternsList.innerHTML = "";
   if (!isSpecial || lanterns.length === 0) {
     const empty = document.createElement("div");
@@ -882,9 +881,13 @@ export function renderSavedLanterns(
     return;
   }
 
+  const normalizedMe = currentSenderName?.trim().toLowerCase() ?? "";
+
   [...lanterns].reverse().forEach((item) => {
+    const isSelf =
+      normalizedMe.length > 0 && item.senderName.trim().toLowerCase() === normalizedMe;
     const row = document.createElement("div");
-    row.className = "saved-lantern-item";
+    row.className = isSelf ? "saved-lantern-item self" : "saved-lantern-item";
 
     const dot = document.createElement("span");
     dot.className = `saved-lantern-dot ${item.tint}`;
@@ -902,8 +905,17 @@ export function renderSavedLanterns(
 
     const meta = document.createElement("div");
     meta.className = "saved-lantern-meta";
+    meta.appendChild(document.createTextNode(item.senderName));
+    if (isSelf) {
+      const selfBadge = document.createElement("span");
+      selfBadge.className = "saved-lantern-self";
+      selfBadge.textContent = "ฉัน";
+      meta.appendChild(selfBadge);
+    }
     const timeStr = formatLanternTime(item.createdAt);
-    meta.textContent = timeStr ? `${item.senderName} • ${timeStr}` : item.senderName;
+    if (timeStr) {
+      meta.appendChild(document.createTextNode(` • ${timeStr}`));
+    }
 
     body.appendChild(text);
     body.appendChild(meta);
@@ -924,6 +936,10 @@ export function renderSavedLanterns(
     row.appendChild(del);
     el.savedLanternsList.appendChild(row);
   });
+
+  if (wasNearTop) {
+    el.savedLanternsList.scrollTop = 0;
+  }
 }
 
 export function copyText(text: string): void {
