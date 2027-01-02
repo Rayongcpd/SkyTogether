@@ -41,6 +41,7 @@ input:focus-visible {
 
 .stage {
   --kb-offset: 0px;
+  --vv-top: 0px;
   --vv-height: 100dvh;
   position: fixed;
   inset: 0;
@@ -644,6 +645,10 @@ input:focus-visible {
   flex-shrink: 0;
 }
 
+.lantern-sheet-layer {
+  display: contents;
+}
+
 .lantern-sheet {
   width: min(346px, calc(100vw - 36px));
 }
@@ -687,6 +692,7 @@ input:focus-visible {
   display: flex;
   flex-direction: column;
   gap: 11px;
+  overscroll-behavior: contain;
 }
 
 .lantern-style-trigger {
@@ -840,6 +846,11 @@ input:focus-visible {
 .lantern-send-btn {
   transition: all 0.2s ease;
   touch-action: manipulation;
+}
+
+.lantern-send-btn.is-empty {
+  opacity: 0.55;
+  box-shadow: none;
 }
 
 .lantern-style-header {
@@ -2643,6 +2654,7 @@ input:focus-visible {
   gap: 6px;
   max-height: 210px;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding-right: 2px;
 }
 
@@ -2897,15 +2909,30 @@ input:focus-visible {
     pointer-events: auto;
   }
 
-  .lantern-sheet {
+  .lantern-sheet-layer {
     position: fixed;
-    top: auto;
     left: 0;
     right: 0;
-    bottom: var(--kb-offset, 0px);
+    top: var(--vv-top, 0px);
+    height: var(--vv-height, 100dvh);
+    z-index: 32;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    pointer-events: none;
+  }
+
+  .lantern-sheet {
+    position: relative;
+    top: auto;
+    left: auto;
+    right: auto;
+    bottom: auto;
     width: 100%;
-    max-height: min(82dvh, calc(var(--vv-height, 100dvh) - max(12px, env(safe-area-inset-top)) - 8px));
+    pointer-events: auto;
+    max-height: min(82%, calc(100% - max(12px, env(safe-area-inset-top)) - 8px));
     overflow: hidden;
+    overscroll-behavior: contain;
     touch-action: pan-y;
     border-radius: 22px 22px 0 0;
     border-bottom: none;
@@ -2913,12 +2940,12 @@ input:focus-visible {
     border-right: none;
     padding: 10px 14px max(16px, env(safe-area-inset-bottom));
     gap: 10px;
-    transition: bottom 0.16s ease, max-height 0.16s ease;
+    transition: none;
   }
 
   .lantern-sheet.has-history {
     width: 100%;
-    max-height: min(62dvh, calc(var(--vv-height, 100dvh) - max(12px, env(safe-area-inset-top)) - 8px));
+    max-height: min(62%, calc(100% - max(12px, env(safe-area-inset-top)) - 8px));
   }
 
   .lantern-sheet.open {
@@ -2932,8 +2959,7 @@ input:focus-visible {
 
   .stage.kb-open .lantern-sheet,
   .stage.lantern-input-focused .lantern-sheet {
-    bottom: var(--kb-offset, 0px);
-    max-height: calc(var(--vv-height, 100dvh) - max(10px, env(safe-area-inset-top)) - 8px);
+    max-height: calc(100% - max(10px, env(safe-area-inset-top)) - 8px);
     padding-bottom: 12px;
   }
 
@@ -3000,8 +3026,9 @@ input:focus-visible {
 
   .lantern-send-btn {
     flex-shrink: 0;
+    min-width: 68px;
     min-height: 44px;
-    padding: 0 13px;
+    padding: 0 15px;
     font-size: 13.5px;
     white-space: nowrap;
     display: inline-flex;

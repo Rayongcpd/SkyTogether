@@ -368,6 +368,7 @@ export interface KeyboardViewportMetrics {
   isKbOpen: boolean;
   kbOffset: number;
   visibleHeight: number;
+  offsetTop: number;
 }
 
 export function computeKeyboardViewportMetrics(
@@ -386,7 +387,8 @@ export function computeKeyboardViewportMetrics(
     ? Math.max(0, Math.round(safeStageH - (safeOffsetTop + safeVvH)))
     : 0;
   const visibleHeight = Math.round(unzoomed && safeVvH > 0 ? safeVvH : safeStageH);
-  return { keyboardHeight, isKbOpen, kbOffset, visibleHeight };
+  const offsetTop = unzoomed && safeVvH > 0 ? Math.round(safeOffsetTop) : 0;
+  return { keyboardHeight, isKbOpen, kbOffset, visibleHeight, offsetTop };
 }
 
 export function showToast(el: HudElements, message: string): void {

@@ -164,8 +164,11 @@ let clearLanternsConfirmTimer: number | null = null;
 let lanternStylePickerOpen = false;
 let lastLanternSendAt = 0;
 let currentKbOffset = 0;
+let currentVisibleHeight = 0;
 let lanternSheetPressHoldUntil = 0;
 let kbHoldTimer: number | null = null;
+let pressHoldReleaseTimer: number | null = null;
+let kbSettleTimers: number[] = [];
 
 function isCompactMobile(): boolean {
   return (
@@ -185,9 +188,12 @@ function setLanternStylePickerOpen(open: boolean): void {
 function syncLanternComposeUI(): void {
   const raw = el.lanternInput.value;
   const len = raw.length;
+  const isEmpty = raw.trim().length === 0;
   el.lanternCharCount.textContent = `${len}/48`;
   el.lanternCharCount.classList.toggle("near-limit", len >= 40);
-  el.sendLanternBtn.disabled = raw.trim().length === 0;
+  el.sendLanternBtn.disabled = false;
+  el.sendLanternBtn.classList.toggle("is-empty", isEmpty);
+  el.sendLanternBtn.setAttribute("aria-disabled", String(isEmpty));
   const tintLabel = LANTERN_TINT_LABELS[selectedLanternTint];
   el.lanternTintName.textContent = tintLabel;
   el.lanternStyleTriggerBtn.dataset.tint = selectedLanternTint;
@@ -225,6 +231,11 @@ function setLanternSheetOpen(open: boolean): void {
     }
   } else {
     resetClearLanternsConfirm();
+    clearKeyboardSettleChecks();
+    if (pressHoldReleaseTimer !== null) {
+      window.clearTimeout(pressHoldReleaseTimer);
+      pressHoldReleaseTimer = null;
+    }
     lanternSheetPressHoldUntil = 0;
     el.stage.classList.remove("lantern-input-focused");
     el.lanternInput.blur();
@@ -318,7 +329,46 @@ function rebuildAll(force = false): void {
   scenes[currentDestId].init(width, height, horizonY, sceneDpr, settings.quality);
 }
 
+function clearKeyboardSettleChecks(): void {
+  for (const timer of kbSettleTimers) {
+    window.clearTimeout(timer);
+  }
+  kbSettleTimers = [];
+}
+
+function scheduleKeyboardSettleChecks(): void {
+  clearKeyboardSettleChecks();
+  for (const delay of [60, 200, 450]) {
+    kbSettleTimers.push(window.setTimeout(() => updateKeyboardOffset(), delay));
+  }
+}
+
+function holdLanternSheetLayout(durationMs = 450): void {
+  lanternSheetPressHoldUntil = Math.max(lanternSheetPressHoldUntil, performance.now() + durationMs);
+  if (pressHoldReleaseTimer !== null) {
+    window.clearTimeout(pressHoldReleaseTimer);
+    pressHoldReleaseTimer = null;
+  }
+}
+
+function scheduleReleaseLanternPressHold(delayMs = 140): void {
+  if (pressHoldReleaseTimer !== null) {
+    window.clearTimeout(pressHoldReleaseTimer);
+  }
+  pressHoldReleaseTimer = window.setTimeout(() => {
+    pressHoldReleaseTimer = null;
+    lanternSheetPressHoldUntil = 0;
+    if (document.activeElement !== el.lanternInput) {
+      el.stage.classList.remove("lantern-input-focused");
+    }
+    updateKeyboardOffset(true);
+  }, delayMs);
+}
+
 function updateKeyboardOffset(force = false): void {
+  if (el.lanternPopover.classList.contains("open") && window.scrollY !== 0) {
+    window.scrollTo(0, 0);
+  }
   const vv = window.visualViewport;
   const stageH = el.stage.getBoundingClientRect().height || window.innerHeight;
   const metrics = vv
@@ -329,7 +379,8 @@ function updateKeyboardOffset(force = false): void {
     !force &&
     el.lanternPopover.classList.contains("open") &&
     performance.now() < lanternSheetPressHoldUntil &&
-    metrics.kbOffset < currentKbOffset
+    (metrics.kbOffset < currentKbOffset ||
+      (currentVisibleHeight > 0 && metrics.visibleHeight > currentVisibleHeight))
   ) {
     if (kbHoldTimer !== null) window.clearTimeout(kbHoldTimer);
     const delay = Math.max(0, Math.ceil(lanternSheetPressHoldUntil - performance.now()) + 10);
@@ -346,8 +397,10 @@ function updateKeyboardOffset(force = false): void {
   }
 
   currentKbOffset = metrics.kbOffset;
+  currentVisibleHeight = metrics.visibleHeight;
   el.stage.classList.toggle("kb-open", metrics.isKbOpen);
   el.stage.style.setProperty("--kb-offset", `${metrics.kbOffset}px`);
+  el.stage.style.setProperty("--vv-top", `${metrics.offsetTop}px`);
   if (metrics.visibleHeight > 0) {
     el.stage.style.setProperty("--vv-height", `${metrics.visibleHeight}px`);
   }
@@ -1881,7 +1934,7 @@ el.lanternPopover.addEventListener(
     const target = e.target as HTMLElement | null;
     const btn = target?.closest("button");
     if (btn && btn !== el.closeLanternBtn) {
-      lanternSheetPressHoldUntil = performance.now() + 450;
+      holdLanternSheetLayout(450);
     }
   },
   true
@@ -1889,32 +1942,29 @@ el.lanternPopover.addEventListener(
 
 const releaseLanternPressHold = () => {
   if (lanternSheetPressHoldUntil <= 0) return;
-  window.setTimeout(() => {
-    lanternSheetPressHoldUntil = 0;
-    updateKeyboardOffset(true);
-  }, 120);
+  scheduleReleaseLanternPressHold(140);
 };
 window.addEventListener("pointerup", releaseLanternPressHold);
 window.addEventListener("pointercancel", releaseLanternPressHold);
 
 el.sendLanternBtn.addEventListener("mousedown", (e) => {
-  if (!el.sendLanternBtn.disabled) {
-    e.preventDefault();
-  }
+  e.preventDefault();
 });
 
 // Direct first-tap touch handler so sending works reliably while keyboard is open
+// Uses only touch-to-touch delta to avoid iOS Safari visualViewport coordinate mismatch
 let sendBtnTouch: { id: number; x: number; y: number } | null = null;
 el.sendLanternBtn.addEventListener(
   "touchstart",
   (e) => {
-    if (el.sendLanternBtn.disabled || e.changedTouches.length !== 1) {
+    syncLanternComposeUI();
+    const t = e.changedTouches[0];
+    if (!t) {
       sendBtnTouch = null;
       return;
     }
-    const t = e.changedTouches[0];
     sendBtnTouch = { id: t.identifier, x: t.clientX, y: t.clientY };
-    lanternSheetPressHoldUntil = performance.now() + 450;
+    holdLanternSheetLayout(450);
   },
   { passive: true }
 );
@@ -1926,20 +1976,16 @@ el.sendLanternBtn.addEventListener(
   (e) => {
     const start = sendBtnTouch;
     sendBtnTouch = null;
-    if (!start || el.sendLanternBtn.disabled) return;
+    if (!start) return;
     const match = Array.from(e.changedTouches).find((t) => t.identifier === start.id);
     if (!match) return;
     const moved = Math.hypot(match.clientX - start.x, match.clientY - start.y);
-    const rect = el.sendLanternBtn.getBoundingClientRect();
-    const slop = 8;
-    const inside =
-      match.clientX >= rect.left - slop &&
-      match.clientX <= rect.right + slop &&
-      match.clientY >= rect.top - slop &&
-      match.clientY <= rect.bottom + slop;
-    if (moved < 16 && inside) {
+    if (moved < 28) {
+      syncLanternComposeUI();
       e.preventDefault();
-      handleSendLantern();
+      if (el.lanternInput.value.trim().length > 0) {
+        handleSendLantern();
+      }
     }
   },
   { passive: false }
@@ -1947,20 +1993,24 @@ el.sendLanternBtn.addEventListener(
 
 el.lanternInput.addEventListener("input", syncLanternComposeUI);
 el.lanternInput.addEventListener("change", syncLanternComposeUI);
+el.lanternInput.addEventListener("keyup", syncLanternComposeUI);
 el.lanternInput.addEventListener("compositionend", syncLanternComposeUI);
+el.lanternInput.addEventListener("paste", () => window.setTimeout(syncLanternComposeUI, 0));
 el.lanternInput.addEventListener("focus", () => {
   if (lanternStylePickerOpen) {
     setLanternStylePickerOpen(false);
   }
   el.stage.classList.add("lantern-input-focused");
   updateKeyboardOffset();
-  window.setTimeout(() => updateKeyboardOffset(), 120);
-  window.setTimeout(() => updateKeyboardOffset(), 320);
+  scheduleKeyboardSettleChecks();
 });
 el.lanternInput.addEventListener("blur", () => {
+  if (performance.now() < lanternSheetPressHoldUntil) {
+    scheduleReleaseLanternPressHold(160);
+    return;
+  }
   el.stage.classList.remove("lantern-input-focused");
-  window.setTimeout(() => updateKeyboardOffset(), 120);
-  window.setTimeout(() => updateKeyboardOffset(), 320);
+  scheduleKeyboardSettleChecks();
 });
 el.lanternInput.addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.isComposing) {

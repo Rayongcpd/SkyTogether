@@ -224,7 +224,8 @@ describe("Lanterns helpers & interactions", () => {
       keyboardHeight: 0,
       isKbOpen: false,
       kbOffset: 0,
-      visibleHeight: 800
+      visibleHeight: 800,
+      offsetTop: 0
     });
 
     // iOS keyboard open with offsetTop = 0
@@ -232,7 +233,8 @@ describe("Lanterns helpers & interactions", () => {
       keyboardHeight: 340,
       isKbOpen: true,
       kbOffset: 340,
-      visibleHeight: 410
+      visibleHeight: 410,
+      offsetTop: 0
     });
 
     // iOS keyboard open with partial offsetTop where kbOffset (60) <= 80 but keyboardHeight (340) > 80
@@ -240,7 +242,8 @@ describe("Lanterns helpers & interactions", () => {
       keyboardHeight: 340,
       isKbOpen: true,
       kbOffset: 60,
-      visibleHeight: 410
+      visibleHeight: 410,
+      offsetTop: 280
     });
 
     // iOS keyboard open scrolled to bottom
@@ -248,7 +251,8 @@ describe("Lanterns helpers & interactions", () => {
       keyboardHeight: 340,
       isKbOpen: true,
       kbOffset: 0,
-      visibleHeight: 410
+      visibleHeight: 410,
+      offsetTop: 340
     });
 
     // Android resizes-content mode (layout viewport resized with keyboard)
@@ -256,7 +260,8 @@ describe("Lanterns helpers & interactions", () => {
       keyboardHeight: 0,
       isKbOpen: false,
       kbOffset: 0,
-      visibleHeight: 410
+      visibleHeight: 410,
+      offsetTop: 0
     });
 
     // Pinch zoom should not be treated as an open keyboard
@@ -264,7 +269,8 @@ describe("Lanterns helpers & interactions", () => {
       keyboardHeight: 267,
       isKbOpen: false,
       kbOffset: 0,
-      visibleHeight: 800
+      visibleHeight: 800,
+      offsetTop: 0
     });
   });
 });
