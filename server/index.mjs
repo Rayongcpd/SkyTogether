@@ -7,6 +7,8 @@ import { attachRoomServer } from "./rooms.mjs";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DIST_DIR = path.resolve(__dirname, "..", "dist");
 const PORT = Number(process.env.PORT || 3000);
+const MAPTILER_API_KEY = String(process.env.MAPTILER_API_KEY || "").trim();
+const mapConfigPayload = JSON.stringify({ maptilerApiKey: MAPTILER_API_KEY });
 
 const MIME_TYPES = {
   ".html": "text/html; charset=utf-8",
@@ -42,6 +44,19 @@ const server = http.createServer((req, res) => {
       res.end();
     } else {
       res.end(serverHealthPayload);
+    }
+    return;
+  }
+
+  if (url.pathname === "/api/map-config" && (req.method === "GET" || req.method === "HEAD")) {
+    res.writeHead(200, {
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": "no-store"
+    });
+    if (req.method === "HEAD") {
+      res.end();
+    } else {
+      res.end(mapConfigPayload);
     }
     return;
   }
