@@ -9,6 +9,7 @@ import {
   LANTERN_TINT_LABELS,
   VALID_LANTERN_TINTS
 } from "../src/config/lanterns";
+import { computeKeyboardViewportMetrics } from "../src/ui/hud";
 
 describe("Lanterns helpers & interactions", () => {
   it("wraps short and long lantern labels into at most 2 crisp lines", () => {
@@ -215,5 +216,55 @@ describe("Lanterns helpers & interactions", () => {
         tint
       });
     }
+  });
+
+  it("computes mobile keyboard viewport metrics accurately across iOS, Android, and pinch zoom", () => {
+    // No keyboard open
+    expect(computeKeyboardViewportMetrics(800, 800, 0, 1)).toEqual({
+      keyboardHeight: 0,
+      isKbOpen: false,
+      kbOffset: 0,
+      visibleHeight: 800
+    });
+
+    // iOS keyboard open with offsetTop = 0
+    expect(computeKeyboardViewportMetrics(750, 410, 0, 1)).toEqual({
+      keyboardHeight: 340,
+      isKbOpen: true,
+      kbOffset: 340,
+      visibleHeight: 410
+    });
+
+    // iOS keyboard open with partial offsetTop where kbOffset (60) <= 80 but keyboardHeight (340) > 80
+    expect(computeKeyboardViewportMetrics(750, 410, 280, 1)).toEqual({
+      keyboardHeight: 340,
+      isKbOpen: true,
+      kbOffset: 60,
+      visibleHeight: 410
+    });
+
+    // iOS keyboard open scrolled to bottom
+    expect(computeKeyboardViewportMetrics(750, 410, 340, 1)).toEqual({
+      keyboardHeight: 340,
+      isKbOpen: true,
+      kbOffset: 0,
+      visibleHeight: 410
+    });
+
+    // Android resizes-content mode (layout viewport resized with keyboard)
+    expect(computeKeyboardViewportMetrics(410, 410, 0, 1)).toEqual({
+      keyboardHeight: 0,
+      isKbOpen: false,
+      kbOffset: 0,
+      visibleHeight: 410
+    });
+
+    // Pinch zoom should not be treated as an open keyboard
+    expect(computeKeyboardViewportMetrics(800, 533, 100, 1.5)).toEqual({
+      keyboardHeight: 267,
+      isKbOpen: false,
+      kbOffset: 0,
+      visibleHeight: 800
+    });
   });
 });

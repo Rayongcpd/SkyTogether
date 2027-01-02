@@ -99,6 +99,7 @@ export interface HudElements {
   musicMenuMeta: HTMLElement;
   closeLanternBtn: HTMLButtonElement;
   lanternInput: HTMLInputElement;
+  lanternForm: HTMLFormElement;
   sendLanternBtn: HTMLButtonElement;
   savedLanternsSection: HTMLElement;
   savedLanternsTitle: HTMLElement;
@@ -272,6 +273,7 @@ export function getHudElements(): HudElements {
     musicMenuMeta: byId("musicMenuMeta"),
     closeLanternBtn: byId("closeLanternBtn"),
     lanternInput: byId("lanternInput"),
+    lanternForm: byId("lanternForm"),
     sendLanternBtn: byId("sendLanternBtn"),
     savedLanternsSection: byId("savedLanternsSection"),
     savedLanternsTitle: byId("savedLanternsTitle"),
@@ -361,6 +363,32 @@ export function getHudElements(): HudElements {
     copyLinkBtn: byId("copyLinkBtn"),
     leaveRoomBtn: byId("leaveRoomBtn")
   };
+}
+
+export interface KeyboardViewportMetrics {
+  keyboardHeight: number;
+  isKbOpen: boolean;
+  kbOffset: number;
+  visibleHeight: number;
+}
+
+export function computeKeyboardViewportMetrics(
+  stageHeight: number,
+  vvHeight: number,
+  vvOffsetTop: number,
+  vvScale = 1
+): KeyboardViewportMetrics {
+  const safeStageH = Math.max(0, stageHeight);
+  const safeVvH = Math.max(0, vvHeight);
+  const safeOffsetTop = Math.max(0, vvOffsetTop);
+  const unzoomed = vvScale <= 1.05;
+  const keyboardHeight = Math.max(0, Math.round(safeStageH - safeVvH));
+  const isKbOpen = unzoomed && keyboardHeight > 80;
+  const kbOffset = isKbOpen
+    ? Math.max(0, Math.round(safeStageH - (safeOffsetTop + safeVvH)))
+    : 0;
+  const visibleHeight = Math.round(unzoomed && safeVvH > 0 ? safeVvH : safeStageH);
+  return { keyboardHeight, isKbOpen, kbOffset, visibleHeight };
 }
 
 export function showToast(el: HudElements, message: string): void {

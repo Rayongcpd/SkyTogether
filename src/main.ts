@@ -37,6 +37,7 @@ import {
   buildDockControls,
   buildStatusPresetChips,
   clearLauncherActivity,
+  computeKeyboardViewportMetrics,
   copyText,
   formatLocalTime,
   getHudElements,
@@ -160,6 +161,9 @@ let selectedShape: FireworkShape = "random";
 let selectedPalette: PaletteId = "mix";
 let selectedLanternTint: LanternTint = "gold";
 let clearLanternsConfirmTimer: number | null = null;
+let currentKbOffset = 0;
+let lanternSheetPressHoldUntil = 0;
+let kbHoldTimer: number | null = null;
 
 function isCompactMobile(): boolean {
   return (
@@ -212,9 +216,11 @@ function setLanternSheetOpen(open: boolean, tab?: "compose" | "saved"): void {
     }
   } else {
     resetClearLanternsConfirm();
+    lanternSheetPressHoldUntil = 0;
+    el.stage.classList.remove("lantern-input-focused");
     el.lanternInput.blur();
   }
-  updateKeyboardOffset();
+  updateKeyboardOffset(!open);
 }
 let autoShowActive = false;
 let nextAutoAt = 0;
@@ -303,14 +309,39 @@ function rebuildAll(force = false): void {
   scenes[currentDestId].init(width, height, horizonY, sceneDpr, settings.quality);
 }
 
-function updateKeyboardOffset(): void {
+function updateKeyboardOffset(force = false): void {
   const vv = window.visualViewport;
-  if (!vv) return;
   const stageH = el.stage.getBoundingClientRect().height || window.innerHeight;
-  const kbOffset = Math.max(0, Math.round(stageH - (vv.offsetTop + vv.height)));
-  const isKbOpen = kbOffset > 80 && (vv.scale ?? 1) <= 1.05;
-  el.stage.classList.toggle("kb-open", isKbOpen);
-  el.stage.style.setProperty("--kb-offset", isKbOpen ? `${kbOffset}px` : "0px");
+  const metrics = vv
+    ? computeKeyboardViewportMetrics(stageH, vv.height, vv.offsetTop, vv.scale ?? 1)
+    : computeKeyboardViewportMetrics(stageH, stageH, 0, 1);
+
+  if (
+    !force &&
+    el.lanternPopover.classList.contains("open") &&
+    performance.now() < lanternSheetPressHoldUntil &&
+    metrics.kbOffset < currentKbOffset
+  ) {
+    if (kbHoldTimer !== null) window.clearTimeout(kbHoldTimer);
+    const delay = Math.max(0, Math.ceil(lanternSheetPressHoldUntil - performance.now()) + 10);
+    kbHoldTimer = window.setTimeout(() => {
+      kbHoldTimer = null;
+      updateKeyboardOffset(true);
+    }, delay);
+    return;
+  }
+
+  if (kbHoldTimer !== null) {
+    window.clearTimeout(kbHoldTimer);
+    kbHoldTimer = null;
+  }
+
+  currentKbOffset = metrics.kbOffset;
+  el.stage.classList.toggle("kb-open", metrics.isKbOpen);
+  el.stage.style.setProperty("--kb-offset", `${metrics.kbOffset}px`);
+  if (metrics.visibleHeight > 0) {
+    el.stage.style.setProperty("--vv-height", `${metrics.visibleHeight}px`);
+  }
 }
 
 const scheduleRebuild = () => {
@@ -320,8 +351,8 @@ const scheduleRebuild = () => {
 window.addEventListener("resize", scheduleRebuild);
 window.addEventListener("load", scheduleRebuild);
 window.addEventListener("orientationchange", () => window.setTimeout(scheduleRebuild, 120));
-window.visualViewport?.addEventListener("resize", updateKeyboardOffset);
-window.visualViewport?.addEventListener("scroll", updateKeyboardOffset);
+window.visualViewport?.addEventListener("resize", () => updateKeyboardOffset());
+window.visualViewport?.addEventListener("scroll", () => updateKeyboardOffset());
 window.visualViewport?.addEventListener("resize", scheduleRebuild);
 if (typeof ResizeObserver !== "undefined") {
   const stageResizeObserver = new ResizeObserver(scheduleRebuild);
@@ -1791,6 +1822,7 @@ function getMyName(): string {
 }
 
 function handleSendLantern(): void {
+  if (!el.lanternPopover.classList.contains("open")) return;
   const text = el.lanternInput.value.trim();
   if (!text) {
     showToast(el, "พิมพ์ข้อความสั้นๆ ก่อนปล่อยโคมนะ");
@@ -1816,12 +1848,101 @@ function handleSendLantern(): void {
   }
 }
 
-el.sendLanternBtn.addEventListener("click", handleSendLantern);
+el.lanternForm.addEventListener("submit", (e) => {
+  e.preventDefault();
+  handleSendLantern();
+});
+
+// Prevent sheet buttons from blurring input & collapsing keyboard mid-tap
+el.lanternPopover.addEventListener(
+  "pointerdown",
+  (e) => {
+    const target = e.target as HTMLElement | null;
+    const btn = target?.closest("button");
+    if (btn && btn !== el.closeLanternBtn) {
+      lanternSheetPressHoldUntil = performance.now() + 450;
+    }
+  },
+  true
+);
+
+const releaseLanternPressHold = () => {
+  if (lanternSheetPressHoldUntil <= 0) return;
+  window.setTimeout(() => {
+    lanternSheetPressHoldUntil = 0;
+    updateKeyboardOffset(true);
+  }, 120);
+};
+window.addEventListener("pointerup", releaseLanternPressHold);
+window.addEventListener("pointercancel", releaseLanternPressHold);
+
+el.sendLanternBtn.addEventListener("mousedown", (e) => {
+  if (!el.sendLanternBtn.disabled) {
+    e.preventDefault();
+  }
+});
+
+// Direct first-tap touch handler so sending works reliably while keyboard is open
+let sendBtnTouch: { id: number; x: number; y: number } | null = null;
+el.sendLanternBtn.addEventListener(
+  "touchstart",
+  (e) => {
+    if (el.sendLanternBtn.disabled || e.changedTouches.length !== 1) {
+      sendBtnTouch = null;
+      return;
+    }
+    const t = e.changedTouches[0];
+    sendBtnTouch = { id: t.identifier, x: t.clientX, y: t.clientY };
+    lanternSheetPressHoldUntil = performance.now() + 450;
+  },
+  { passive: true }
+);
+el.sendLanternBtn.addEventListener("touchcancel", () => {
+  sendBtnTouch = null;
+});
+el.sendLanternBtn.addEventListener(
+  "touchend",
+  (e) => {
+    const start = sendBtnTouch;
+    sendBtnTouch = null;
+    if (!start || el.sendLanternBtn.disabled) return;
+    const match = Array.from(e.changedTouches).find((t) => t.identifier === start.id);
+    if (!match) return;
+    const moved = Math.hypot(match.clientX - start.x, match.clientY - start.y);
+    const rect = el.sendLanternBtn.getBoundingClientRect();
+    const slop = 8;
+    const inside =
+      match.clientX >= rect.left - slop &&
+      match.clientX <= rect.right + slop &&
+      match.clientY >= rect.top - slop &&
+      match.clientY <= rect.bottom + slop;
+    if (moved < 16 && inside) {
+      e.preventDefault();
+      handleSendLantern();
+    }
+  },
+  { passive: false }
+);
+
 el.lanternInput.addEventListener("input", syncLanternComposeUI);
-el.lanternInput.addEventListener("focus", () => window.setTimeout(updateKeyboardOffset, 120));
-el.lanternInput.addEventListener("blur", () => window.setTimeout(updateKeyboardOffset, 120));
+el.lanternInput.addEventListener("change", syncLanternComposeUI);
+el.lanternInput.addEventListener("compositionend", syncLanternComposeUI);
+el.lanternInput.addEventListener("focus", () => {
+  el.stage.classList.add("lantern-input-focused");
+  updateKeyboardOffset();
+  window.setTimeout(() => updateKeyboardOffset(), 120);
+  window.setTimeout(() => updateKeyboardOffset(), 320);
+});
+el.lanternInput.addEventListener("blur", () => {
+  el.stage.classList.remove("lantern-input-focused");
+  window.setTimeout(() => updateKeyboardOffset(), 120);
+  window.setTimeout(() => updateKeyboardOffset(), 320);
+});
 el.lanternInput.addEventListener("keydown", (e) => {
-  if (e.key === "Enter") handleSendLantern();
+  if (e.key === "Enter" && !e.isComposing) {
+    e.preventDefault();
+    handleSendLantern();
+  }
 });
 
 el.clearLanternsBtn.addEventListener("click", () => {
@@ -1854,6 +1975,7 @@ el.qualityGroup.querySelectorAll<HTMLButtonElement>(".seg-btn").forEach((btn) =>
     saveSettings();
     syncSettingsUI(el, settings);
     rebuildAll(true);
+updateKeyboardOffset(true);
     showToast(el, q === "high" ? "ปรับคุณภาพกราฟิก: สูง" : q === "medium" ? "ปรับคุณภาพกราฟิก: กลาง" : "ปรับคุณภาพกราฟิก: ประหยัดพลังงาน");
   });
 });
@@ -1867,6 +1989,7 @@ el.toggleWebGL.addEventListener("click", () => {
   syncSettingsUI(el, settings);
   syncCanvasVisibility();
   rebuildAll(true);
+updateKeyboardOffset(true);
   showToast(
     el,
     isWebGLActive() ? "เปิดโหมด WebGL สมจริง (HDR Bloom & น้ำ 3D)" : "สลับเป็นโหมด Canvas 2D"
@@ -2150,6 +2273,7 @@ window.addEventListener("keydown", (e) => {
 // 7. INITIALIZE
 // ============================================================================
 rebuildAll(true);
+updateKeyboardOffset(true);
 
 // Auto-check if ?room=XXXXXX is present in URL:
 // - Special rooms show the iOS-style 4-digit PIN lock screen on every visit/bookmark

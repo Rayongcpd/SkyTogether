@@ -41,6 +41,7 @@ input:focus-visible {
 
 .stage {
   --kb-offset: 0px;
+  --vv-height: 100dvh;
   position: fixed;
   inset: 0;
   width: 100%;
@@ -657,6 +658,22 @@ input:focus-visible {
   gap: 11px;
 }
 
+.lantern-style-area {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.lantern-compose-form {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.lantern-send-compact {
+  display: none;
+}
+
 .lantern-input-wrap {
   position: relative;
   display: flex;
@@ -689,6 +706,7 @@ input:focus-visible {
 
 .lantern-send-btn {
   transition: all 0.2s ease;
+  touch-action: manipulation;
 }
 
 .lantern-style-header {
@@ -2732,16 +2750,18 @@ input:focus-visible {
     top: auto;
     left: 0;
     right: 0;
-    bottom: 0;
+    bottom: var(--kb-offset, 0px);
     width: 100%;
-    max-height: calc(82dvh - var(--kb-offset, 0px));
+    max-height: min(82dvh, calc(var(--vv-height, 100dvh) - max(12px, env(safe-area-inset-top)) - 8px));
+    overflow: hidden;
+    touch-action: pan-y;
     border-radius: 22px 22px 0 0;
     border-bottom: none;
     border-left: none;
     border-right: none;
-    padding: 10px 16px max(18px, env(safe-area-inset-bottom));
-    gap: 12px;
-    transition: bottom 0.2s ease, max-height 0.2s ease;
+    padding: 10px 14px max(16px, env(safe-area-inset-bottom));
+    gap: 10px;
+    transition: bottom 0.16s ease, max-height 0.16s ease;
   }
 
   .lantern-sheet.open {
@@ -2753,10 +2773,31 @@ input:focus-visible {
     to { opacity: 1; transform: translateY(0); }
   }
 
-  .stage.kb-open .lantern-sheet {
+  .stage.kb-open .lantern-sheet,
+  .stage.lantern-input-focused .lantern-sheet {
     bottom: var(--kb-offset, 0px);
-    max-height: calc(100dvh - var(--kb-offset, 0px) - 16px - env(safe-area-inset-top));
-    padding-bottom: 14px;
+    max-height: calc(var(--vv-height, 100dvh) - max(10px, env(safe-area-inset-top)) - 8px);
+    padding-bottom: 12px;
+  }
+
+  .lantern-sheet .popover-title,
+  .lantern-sheet .lantern-tabs {
+    flex-shrink: 0;
+  }
+
+  .lantern-panel {
+    flex: 1 1 auto;
+    min-height: 0;
+    gap: 10px;
+  }
+
+  .lantern-style-area {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    gap: 8px;
+    padding-right: 1px;
   }
 
   .sheet-handle {
@@ -2764,23 +2805,69 @@ input:focus-visible {
   }
 
   .lantern-style-grid {
-    gap: 8px;
+    gap: 7px;
   }
 
   .lantern-style-btn {
-    min-height: 56px;
-    border-radius: 13px;
+    min-height: 50px;
+    padding: 5px 4px;
+    border-radius: 12px;
+  }
+
+  .lantern-compose-form {
+    flex-direction: row;
+    align-items: stretch;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+
+  .lantern-compose-form .lantern-input-wrap {
+    flex: 1 1 auto;
+    min-width: 0;
   }
 
   /* Prevent iOS Safari auto-zoom on focus */
   #lanternInput {
     font-size: 16px;
-    line-height: 1.5;
+    line-height: 1.45;
+    min-height: 44px;
+    padding: 9px 42px 9px 12px;
+  }
+
+  .lantern-input-wrap .char-counter {
+    right: 9px;
+    font-size: 10px;
   }
 
   .lantern-send-btn {
+    flex-shrink: 0;
     min-height: 44px;
-    font-size: 14px;
+    padding: 0 14px;
+    font-size: 13.5px;
+    white-space: nowrap;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .lantern-send-full {
+    display: none;
+  }
+
+  .lantern-send-compact {
+    display: inline;
+  }
+
+  .saved-lanterns-section {
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+
+  .saved-lanterns-list {
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: none;
+    -webkit-overflow-scrolling: touch;
   }
 
   .saved-lantern-del {
@@ -3144,6 +3231,11 @@ input:focus-visible {
 }
 
 @media (max-width: 360px) {
+  .lantern-send-btn {
+    padding: 0 11px;
+    font-size: 13px;
+  }
+
   .member-status-item {
     padding: 9px 10px;
     gap: 8px;
