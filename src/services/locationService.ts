@@ -255,13 +255,6 @@ function mapGeoError(err: unknown): BrowserLocationResult {
 }
 
 /**
- * Build a MapTiler 512px Satellite Hybrid tile URL template.
- */
-export function buildMapTilerHybridUrl(apiKey: string): string {
-  return `https://api.maptiler.com/maps/hybrid/{z}/{x}/{y}.jpg?key=${encodeURIComponent(apiKey.trim())}`;
-}
-
-/**
  * Request the browser's current GPS coordinates.
  * Tries high-accuracy first and falls back once to standard accuracy on timeout/unavailable.
  */

@@ -3,7 +3,6 @@ import "leaflet/dist/leaflet.css";
 import { formatStatusTimestampTh } from "../config/statuses";
 import {
   buildCurvedArcPoints,
-  buildMapTilerHybridUrl,
   formatClockHm,
   formatCompactPlaceLabel,
   formatDistanceTh,
@@ -170,15 +169,7 @@ export function createRoomMapController(elements: RoomMapElements): RoomMapContr
   const weatherClient = createWeatherClient();
   let map: L.Map | null = null;
   let osmTileLayer: L.TileLayer | null = null;
-  let maptilerTileLayer: L.TileLayer | null = null;
   let hybridTileGroup: L.LayerGroup | null = null;
-  let maptilerApiKey =
-    typeof import.meta.env?.VITE_MAPTILER_API_KEY === "string"
-      ? import.meta.env.VITE_MAPTILER_API_KEY.trim()
-      : "";
-  let maptilerFailed = false;
-  let maptilerLoadedOnce = false;
-  let maptilerErrorCount = 0;
   let arcLayer: L.LayerGroup | null = null;
   let historyDotsLayer: L.LayerGroup | null = null;
   let memberMarkersLayer: L.LayerGroup | null = null;
@@ -212,44 +203,6 @@ export function createRoomMapController(elements: RoomMapElements): RoomMapContr
       if (osmTileLayer && map.hasLayer(osmTileLayer)) {
         map.removeLayer(osmTileLayer);
       }
-      if (maptilerApiKey && !maptilerFailed) {
-        if (hybridTileGroup && map.hasLayer(hybridTileGroup)) {
-          map.removeLayer(hybridTileGroup);
-        }
-        if (!maptilerTileLayer) {
-          maptilerTileLayer = L.tileLayer(buildMapTilerHybridUrl(maptilerApiKey), {
-            tileSize: 512,
-            zoomOffset: -1,
-            minZoom: 1,
-            maxZoom: 20,
-            crossOrigin: true,
-            attribution:
-              '&copy; <a href="https://www.maptiler.com/copyright/" target="_blank" rel="noopener">MapTiler</a> &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>'
-          });
-          maptilerTileLayer.on("tileload", () => {
-            maptilerLoadedOnce = true;
-            maptilerErrorCount = 0;
-          });
-          maptilerTileLayer.on("tileerror", () => {
-            maptilerErrorCount += 1;
-            if (!maptilerLoadedOnce && maptilerErrorCount >= 3) {
-              maptilerFailed = true;
-              syncTileLayers();
-            }
-          });
-        }
-        if (!map.hasLayer(maptilerTileLayer)) {
-          maptilerTileLayer.addTo(map);
-        }
-        return;
-      }
-
-      if (maptilerTileLayer && map.hasLayer(maptilerTileLayer)) {
-        map.removeLayer(maptilerTileLayer);
-      }
-      if (map.getZoom() > 19) {
-        map.setZoom(19);
-      }
       if (!hybridTileGroup) {
         hybridTileGroup = L.layerGroup([
           L.tileLayer(
@@ -282,14 +235,8 @@ export function createRoomMapController(elements: RoomMapElements): RoomMapContr
       return;
     }
 
-    if (maptilerTileLayer && map.hasLayer(maptilerTileLayer)) {
-      map.removeLayer(maptilerTileLayer);
-    }
     if (hybridTileGroup && map.hasLayer(hybridTileGroup)) {
       map.removeLayer(hybridTileGroup);
-    }
-    if (map.getZoom() > 19) {
-      map.setZoom(19);
     }
     if (!osmTileLayer) {
       osmTileLayer = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
@@ -302,33 +249,6 @@ export function createRoomMapController(elements: RoomMapElements): RoomMapContr
       osmTileLayer.addTo(map);
     }
   }
-
-  function applyMapTilerApiKey(nextKey: string): void {
-    if (!nextKey || nextKey === maptilerApiKey) return;
-    maptilerApiKey = nextKey;
-    maptilerFailed = false;
-    maptilerLoadedOnce = false;
-    maptilerErrorCount = 0;
-    if (map && maptilerTileLayer && map.hasLayer(maptilerTileLayer)) {
-      map.removeLayer(maptilerTileLayer);
-    }
-    maptilerTileLayer = null;
-    if (map && mapTheme === "hybrid") {
-      syncTileLayers();
-    }
-  }
-
-  void (async () => {
-    try {
-      const response = await fetch("/api/map-config", { cache: "no-store" });
-      if (!response.ok) return;
-      const data = (await response.json()) as { maptilerApiKey?: unknown };
-      const nextKey = typeof data?.maptilerApiKey === "string" ? data.maptilerApiKey.trim() : "";
-      applyMapTilerApiKey(nextKey);
-    } catch {
-      // Fall back cleanly to keyless Esri hybrid tiles
-    }
-  })();
 
   function applyMapTheme(theme: MapTheme, persist = true): void {
     mapTheme = theme;
@@ -980,7 +900,6 @@ export function createRoomMapController(elements: RoomMapElements): RoomMapContr
         map = null;
       }
       osmTileLayer = null;
-      maptilerTileLayer = null;
       hybridTileGroup = null;
       arcLayer = null;
       historyDotsLayer = null;

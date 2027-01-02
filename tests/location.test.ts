@@ -3,7 +3,6 @@ import { describe, expect, it, vi } from "vitest";
 import { createReverseGeocoder, formatPlaceNameFromBigDataCloud, formatPlaceNameFromNominatim } from "../server/geocode.mjs";
 import {
   buildCurvedArcPoints,
-  buildMapTilerHybridUrl,
   formatCompactPlaceLabel,
   formatDistanceTh,
   formatVisitTimeRange,
@@ -300,11 +299,5 @@ describe("location helpers and reverse geocoder", () => {
       placeName: "เมืองพิษณุโลก, พิษณุโลก",
       count: 1
     });
-  });
-
-  it("builds MapTiler 512px hybrid tile URL with trimmed and encoded key", () => {
-    expect(buildMapTilerHybridUrl("  abc+123/xyz  ")).toBe(
-      "https://api.maptiler.com/maps/hybrid/{z}/{x}/{y}.jpg?key=abc%2B123%2Fxyz"
-    );
   });
 });
